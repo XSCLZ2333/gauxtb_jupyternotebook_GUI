@@ -43,3 +43,24 @@ def test_cell12_env_panel_in_layout():
     src = CELLS[12]
     assert 'env_panel = widgets.Accordion' in src
     assert '    env_panel,\n' in src
+
+
+def test_cell4_find_g16_refuses_fallback_when_config_invalid():
+    # 显式配置 GAUSSIAN_PATH 但校验失败时，find_g16 不得静默回退 PATH
+    src = CELLS[4]
+    assert "globals().get('GAUSSIAN_PATH'" in src
+    assert 'if user_cfg:' in src
+
+
+def test_cell12_on_done_uses_submit_snapshot():
+    # on_done 后台回调读提交时快照，而非实时控件值（防止计算期间切换模式/输入框竞态）
+    src = CELLS[12]
+    assert 'current_mode = mode_toggle.value' in src
+    assert 'original_gjf = gjf_path' in src
+    assert 'if current_mode == MODE_GAUXTB and success:' in src
+
+
+def test_cell12_refresh_syncs_path_globals():
+    # 「重新检测」须把新检测结果写回共享路径变量，否则仅刷新展示而提交仍用旧值
+    src = CELLS[12]
+    assert "globals()[f'{_key.upper()}_PATH']" in src

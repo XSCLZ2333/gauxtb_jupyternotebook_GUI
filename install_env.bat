@@ -41,6 +41,7 @@ echo  下一步：
 echo   1. 如 g16 不在系统 PATH 中，请编辑 gauxtb_gui.ipynb Cell 0 顶部的 GAUSSIAN_PATH
 echo   2. 在 Anaconda Prompt 中双击/运行 voila_run.bat 启动界面
 echo ============================================
+pause
 goto :eof
 
 :fail
