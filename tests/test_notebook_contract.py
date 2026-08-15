@@ -30,3 +30,16 @@ def test_cell4_async_accepts_g16_path():
     src = CELLS[4]
     assert 'def submit_gaussian_async(gjf_path, output_dir="", on_done=None, g16_path=None):' in src
     assert 'result = submit_gaussian(gjf_path, output_dir, g16_path=g16_path)' in src
+
+
+def test_cell12_effective_path_and_formchk():
+    src = CELLS[12]
+    assert 'def get_effective_g16_path' in src
+    assert "globals().get('FORMCHK_PATH')" in src
+    assert src.count('g16_path=get_effective_g16_path()') == 2
+
+
+def test_cell12_env_panel_in_layout():
+    src = CELLS[12]
+    assert 'env_panel = widgets.Accordion' in src
+    assert '    env_panel,\n' in src
