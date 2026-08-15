@@ -64,3 +64,10 @@ def test_cell12_refresh_syncs_path_globals():
     # 「重新检测」须把新检测结果写回共享路径变量，否则仅刷新展示而提交仍用旧值
     src = CELLS[12]
     assert "globals()[f'{_key.upper()}_PATH']" in src
+
+
+def test_cell12_background_threads_use_tlog():
+    # 后台回调须用线程安全的 _tlog（append_stdout），防止 ipywidgets 输出丢失
+    src = CELLS[12]
+    assert 'def _tlog(msg, level="info")' in src
+    assert src.count('_tlog(') >= 8

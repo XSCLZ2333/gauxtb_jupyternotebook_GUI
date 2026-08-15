@@ -71,3 +71,14 @@ def test_collect_environment_info_shape():
         assert isinstance(info['checks'][k], bool)
     assert isinstance(info['critical_ok'], bool)
     assert info['python_mismatch'] is None or isinstance(info['python_mismatch'], str)
+
+
+def test_check_python_package_returns_false_on_import_oserror(monkeypatch):
+    # DLL 加载失败等非 ImportError 的导入期异常也应判为「不可用」，而非让 Cell 0 崩溃
+    import importlib
+
+    def boom(name):
+        raise OSError('DLL load failed')
+
+    monkeypatch.setattr(importlib, 'import_module', boom)
+    assert NS['check_python_package']('badpkg') is False

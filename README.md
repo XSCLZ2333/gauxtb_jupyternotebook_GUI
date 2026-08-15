@@ -69,7 +69,7 @@ conda activate gauxtb_env
 4. 配置高斯路径：若 `g16` 已加入系统 PATH 可跳过；否则用 Jupyter 打开 `gauxtb_gui.ipynb`，编辑 **Cell 0** 顶部的 `GAUSSIAN_PATH = ""`，填入高斯可执行文件完整路径（如 `D:/G16W/g16.exe`）。
 5. 启动界面：
 
-- Windows：双击 `voila_run.bat`
+- Windows：双击 `voila_run.bat`（脚本已内置激活 `gauxtb_env` 环境，可直接双击；或在 Anaconda Prompt 中运行）
 - Linux / macOS：`./voila_run.sh`
 
 > 提示：Voilà 模式下代码单元格被隐藏、无法编辑。若 g16 不在 PATH，请先在 Jupyter 中改好 Cell 0 再启动 Voilà；或启动后在界面「⚙️ 环境信息」折叠区填写**会话内覆盖路径**（仅当次有效，不保存）。
