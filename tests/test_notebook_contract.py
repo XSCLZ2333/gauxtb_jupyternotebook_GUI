@@ -18,3 +18,15 @@ def test_cell0_defines_config_and_resolvers():
     assert 'def resolve_formchk_path' in src
     assert 'def collect_environment_info' in src
     assert 'G16_PATH = env_results' in src
+
+
+def test_cell4_find_g16_uses_cell0_variable():
+    src = CELLS[4]
+    assert "globals().get('G16_PATH')" in src
+    assert "('g16', 'g16.exe', 'g09')" in src
+
+
+def test_cell4_async_accepts_g16_path():
+    src = CELLS[4]
+    assert 'def submit_gaussian_async(gjf_path, output_dir="", on_done=None, g16_path=None):' in src
+    assert 'result = submit_gaussian(gjf_path, output_dir, g16_path=g16_path)' in src
