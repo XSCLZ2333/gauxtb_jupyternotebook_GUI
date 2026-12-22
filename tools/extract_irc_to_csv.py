@@ -24,7 +24,7 @@ def parse_irc_table(out_path: str):
     返回: (energies: list[float], rxcoords: list[float])
     """
     out_p = Path(out_path)
-    if not out_p.exists():
+    if not out_p.is_file():
         print(f"[ERROR] 文件不存在: {out_path}", file=sys.stderr)
         return [], []
 
@@ -40,32 +40,34 @@ def parse_irc_table(out_path: str):
         print(f"[ERROR] 未找到 IRC 表格标记 '{marker}'", file=sys.stderr)
         return [], []
 
-    # 截取 marker 之后的内容
     tail = content[idx + len(marker):]
 
     energies = []
     rxcoords = []
+    started = False
 
     for line in tail.split('\n'):
         line = line.strip()
         if not line:
             continue
-        # 跳过表头行
-        if 'Energy' in line and 'RxCoord' in line:
-            continue
-        # 跳过统计行
         if 'Total number of points' in line:
             break
+        if set(line) <= {'-'}:
+            if started:
+                break
+            continue
+        if 'Energy' in line and 'RxCoord' in line:
+            continue
 
         parts = line.split()
         if len(parts) >= 3:
             try:
-                # 第1列 = 序号, 第2列 = Energy, 第3列 = RxCoord
-                float(parts[0])
+                int(parts[0])
                 energy = float(parts[1])
                 rxcoord = float(parts[2])
                 energies.append(energy)
                 rxcoords.append(rxcoord)
+                started = True
             except (ValueError, IndexError):
                 continue
 
@@ -83,7 +85,6 @@ def extract_to_csv(out_path: str, csv_path: str = ""):
         print(f"[ERROR] 未能从 {out_path} 中提取到 IRC 数据", file=sys.stderr)
         return 1
 
-    # 确定 CSV 输出路径
     if csv_path:
         csv_file = Path(csv_path)
     else:
@@ -91,7 +92,6 @@ def extract_to_csv(out_path: str, csv_path: str = ""):
         out_dir = Path(out_path).parent
         csv_file = out_dir / f"{out_stem}_irc.csv"
 
-    # 写 CSV
     csv_file.parent.mkdir(parents=True, exist_ok=True)
     with open(csv_file, 'w', newline='', encoding='utf-8') as f:
         writer = csv.writer(f)

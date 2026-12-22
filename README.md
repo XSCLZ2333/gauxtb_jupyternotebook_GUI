@@ -77,7 +77,7 @@ conda activate gauxtb_env
 ## 安装（手动，备选）/ Manual Installation (Alternative)
 
 ```bash
-git clone git@github.com:XSCLZ2333/gauxtb_jupyternotebook_GUI.git
+git clone https://github.com/XSCLZ2333/gauxtb_jupyternotebook_GUI.git
 cd gauxtb_jupyternotebook_GUI
 pip install -r requirements.txt
 conda install -c conda-forge xtb -y
@@ -114,7 +114,6 @@ gauxtb_jupyternotebook_GUI/
 ├── gauxtb_gui.ipynb                 # 主 GUI notebook（Cell 0 顶部配置高斯路径）/ main GUI notebook
 ├── runxtb.py                        # Gaussian external 入口 / Gaussian external entry
 ├── 修改gjf开头脚本.py                 # 批量修改 GJF 文件头 / batch GJF header modifier
-├── convert_out_to_gjf_ASE_step1.py  # ASE: out→gjf（单文件）/ ASE out→gjf (single file)
 ├── convert_out_to_gjf_ASE_step2.py  # ASE: out→gjf（IRC/过渡态）/ ASE out→gjf (IRC/TS)
 ├── install_env.bat                  # Windows 一键安装 xtb/gauxtb/依赖 / one-click env install
 ├── install_env.sh                   # Linux/macOS 一键安装 / one-click env install

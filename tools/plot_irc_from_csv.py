@@ -4,11 +4,11 @@ plot_irc_from_csv.py
 从 CSV 文件读取 IRC 数据并绘制 Energy vs RxCoord 曲线图。
 
 用法:
-    python plot_irc_from_csv.py <irc_csv_file> [output_png]
+    python plot_irc_from_csv.py <irc_csv_file> [output_png] [title]
 
 示例:
     python plot_irc_from_csv.py DA_TS_IRC_irc.csv
-    python plot_irc_from_csv.py DA_TS_IRC_irc.csv irc_curve.png
+    python plot_irc_from_csv.py IRC路径能量.csv irc_curve.png
 """
 
 import sys
@@ -18,23 +18,23 @@ from pathlib import Path
 
 def read_irc_csv(csv_path: str):
     """
-    从 CSV 读取 IRC 数据。
-    CSV 列: index, energy, rxcoord
+    从 CSV 读取 IRC 数据（兼容 UTF-8 BOM 及大小写列名，如 Energy/energy, RxCoord/rxcoord）。
     返回: (energies: list[float], rxcoords: list[float])
     """
     csv_p = Path(csv_path)
-    if not csv_p.exists():
+    if not csv_p.is_file():
         print(f"[ERROR] CSV 文件不存在: {csv_path}", file=sys.stderr)
         return [], []
 
     energies = []
     rxcoords = []
     try:
-        with open(csv_p, 'r', encoding='utf-8') as f:
+        with open(csv_p, 'r', encoding='utf-8-sig') as f:
             reader = csv.DictReader(f)
             for row in reader:
-                energies.append(float(row['energy']))
-                rxcoords.append(float(row['rxcoord']))
+                norm = {k.strip().lower(): v for k, v in row.items() if k is not None}
+                energies.append(float(norm['energy']))
+                rxcoords.append(float(norm['rxcoord']))
     except Exception as e:
         print(f"[ERROR] 读取 CSV 失败: {e}", file=sys.stderr)
         return [], []
@@ -74,13 +74,18 @@ def plot_from_csv(csv_path: str, png_path: str = "", title: str = ""):
     ax.axvline(x=0, color='gray', linestyle='--', linewidth=0.8, alpha=0.7)
     ax.plot(0, 0, 'r*', markersize=14, label='TS (Transition State)')
 
-    # 标注起点和终点
-    ax.annotate('Forward', (rxcoords[0], energies[0]),
-                textcoords="offset points", xytext=(-15, 10),
-                fontsize=9, color='blue', arrowprops=dict(arrowstyle='->', color='blue'))
-    ax.annotate('Reverse', (rxcoords[-1], energies[-1]),
+    # 按反应坐标正负方向标注 Reverse (RxCoord < 0) 与 Forward (RxCoord > 0)
+    if rxcoords[0] <= rxcoords[-1]:
+        rev_pt, fwd_pt = (rxcoords[0], energies[0]), (rxcoords[-1], energies[-1])
+    else:
+        fwd_pt, rev_pt = (rxcoords[0], energies[0]), (rxcoords[-1], energies[-1])
+
+    ax.annotate('Reverse', rev_pt,
                 textcoords="offset points", xytext=(10, 10),
                 fontsize=9, color='green', arrowprops=dict(arrowstyle='->', color='green'))
+    ax.annotate('Forward', fwd_pt,
+                textcoords="offset points", xytext=(-45, 10),
+                fontsize=9, color='blue', arrowprops=dict(arrowstyle='->', color='blue'))
 
     ax.set_xlabel('Reaction Coordinate (amu$^{1/2}$·Bohr)', fontsize=13)
     ax.set_ylabel('Relative Energy (Hartree)', fontsize=13)
@@ -88,6 +93,7 @@ def plot_from_csv(csv_path: str, png_path: str = "", title: str = ""):
     ax.legend(fontsize=11)
     ax.grid(True, alpha=0.3)
 
+    png_file.parent.mkdir(parents=True, exist_ok=True)
     fig.tight_layout()
     fig.savefig(str(png_file), format='png', dpi=150, bbox_inches='tight')
     plt.close(fig)

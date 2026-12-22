@@ -8,6 +8,9 @@
 # ============================================================
 set -e
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR"
+
 echo "============================================"
 echo "🧪 gauxtb GUI 环境安装"
 echo "============================================"
@@ -17,8 +20,8 @@ echo "[1/4] 安装 xtb（conda-forge）..."
 conda install -c conda-forge xtb -y
 
 echo ""
-echo "[2/4] 安装 Python 依赖（ase / ipywidgets / voila / matplotlib / numpy）..."
-pip install ase ipywidgets voila matplotlib numpy
+echo "[2/4] 安装 Python 依赖（requirements.txt）..."
+pip install -r requirements.txt
 
 echo ""
 echo "[3/4] 安装 gauxtb（从 GitHub）..."
@@ -27,7 +30,7 @@ pip install git+https://github.com/978142355/gauxtb.git
 echo ""
 echo "[4/4] 自检..."
 xtb --version
-python -c "import gauxtb, ase, ipywidgets, voila; print('✅ gauxtb / ase / ipywidgets / voila 导入正常')"
+python -c "import gauxtb, ase, ipywidgets, voila, matplotlib, numpy; print('✅ gauxtb / ase / ipywidgets / voila / matplotlib / numpy 导入正常')"
 
 echo ""
 echo "============================================"

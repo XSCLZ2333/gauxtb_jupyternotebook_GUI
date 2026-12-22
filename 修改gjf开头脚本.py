@@ -1,103 +1,164 @@
+#!/usr/bin/env python3
+"""
+修改gjf开头脚本.py
+批量遍历文件夹及其子文件夹，统一修改所有 .gjf 文件的 Link 0 与路由段，
+保留标题、电荷/自旋多重度、坐标以及后续 --Link1-- 段不变，并在修改前生成 .gjf.bak 备份。
+"""
+
 import os
 import sys
-import re
+from pathlib import Path
 
-def modify_gjf_files(root_folder):
+
+DEFAULT_MEM = "30GB"
+DEFAULT_NPROC = "20"
+DEFAULT_ROUTE = "#p b3lyp def2svp opt=gdiis freq em=gd3bj scf=xqc"
+
+
+def _is_charge_mult_line(line: str) -> bool:
+    parts = line.strip().split()
+    if len(parts) != 2:
+        return False
+    try:
+        int(parts[0])
+        mult = int(parts[1])
+        return mult >= 1
+    except ValueError:
+        return False
+
+
+def find_title_line(lines):
     """
-    遍历文件夹及其子文件夹，修改所有.gjf文件的开头部分
-    根据图片中的格式要求设置固定开头
+    定位 .gjf 首个任务块中的标题起始行索引（支持多行路由、多行标题、纯数字标题）。
+    仅处理首个 --Link1-- 之前的头部，不会破坏后续多步任务段。
     """
-    
-    # 统计处理的文件数量
+    n = len(lines)
+    link1_idx = n
+    for i, line in enumerate(lines):
+        if line.strip().lower() == '--link1--':
+            link1_idx = i
+            break
+
+    route_start = None
+    for i in range(link1_idx):
+        if lines[i].strip().startswith('#'):
+            route_start = i
+            break
+
+    if route_start is not None:
+        idx = route_start + 1
+        while idx < link1_idx and lines[idx].strip() != '':
+            idx += 1
+        while idx < link1_idx and lines[idx].strip() == '':
+            idx += 1
+        title_start = idx
+        if title_start < link1_idx:
+            idx = title_start
+            while idx < link1_idx and lines[idx].strip() != '':
+                idx += 1
+            while idx < link1_idx and lines[idx].strip() == '':
+                idx += 1
+            if idx < link1_idx and _is_charge_mult_line(lines[idx]):
+                return title_start
+
+    # 兜底：跳过 % / # 查找严格整数电荷自旋行
+    start = route_start + 1 if route_start is not None else 0
+    for i in range(start, link1_idx):
+        stripped = lines[i].strip()
+        if not stripped or stripped.startswith('%') or stripped.startswith('#'):
+            continue
+        if _is_charge_mult_line(stripped):
+            j = i - 1
+            while j >= start and lines[j].strip() == '':
+                j -= 1
+            if j < start or lines[j].strip().startswith(('%', '#')):
+                return i
+            title_start = j
+            while (
+                title_start - 1 >= start
+                and lines[title_start - 1].strip() != ''
+                and not lines[title_start - 1].strip().startswith(('%', '#'))
+            ):
+                title_start -= 1
+            return title_start
+
+    return None
+
+
+def modify_gjf_file(
+    file_path: str,
+    mem: str = DEFAULT_MEM,
+    nproc: str = DEFAULT_NPROC,
+    route_line: str = DEFAULT_ROUTE,
+    backup: bool = True,
+):
+    """修改单个 .gjf 文件头部，保留标题、坐标及 --Link1-- 后的全部内容。"""
+    p = Path(file_path)
+    original_content = p.read_text(encoding='utf-8', errors='replace')
+    normalized = original_content.replace('\r\n', '\n').replace('\r', '\n')
+    lines = normalized.split('\n')
+
+    title_idx = find_title_line(lines)
+    if title_idx is None:
+        raise ValueError("未找到标题/电荷自旋行，无法安全替换头部")
+
+    if backup:
+        backup_path = p.with_suffix('.gjf.bak')
+        backup_path.write_text(original_content, encoding='utf-8')
+
+    preserved_link0 = [
+        line.strip()
+        for line in lines[:title_idx]
+        if line.strip().lower().startswith('%oldchk=')
+    ]
+
+    base_name = p.stem
+    new_header = [
+        f"%mem={mem}",
+        f"%nproc={nproc}",
+        *preserved_link0,
+        f"%chk={base_name}.chk",
+        route_line,
+        "",
+    ]
+    new_content = '\n'.join(new_header) + '\n' + '\n'.join(lines[title_idx:])
+    p.write_text(new_content, encoding='utf-8')
+
+
+def modify_gjf_files(
+    root_folder,
+    mem: str = DEFAULT_MEM,
+    nproc: str = DEFAULT_NPROC,
+    route_line: str = DEFAULT_ROUTE,
+    backup: bool = True,
+):
+    """遍历文件夹及其子文件夹，修改所有 .gjf 文件的开头部分"""
     file_count = 0
     error_files = []
-    
-    # 遍历文件夹和子文件夹
-    for foldername, subfolders, filenames in os.walk(root_folder):
-        for filename in filenames:
-            if filename.endswith('.gjf'):
+
+    for foldername, _subfolders, filenames in os.walk(root_folder):
+        for filename in sorted(filenames):
+            if filename.lower().endswith('.gjf'):
                 file_path = os.path.join(foldername, filename)
-                
                 try:
-                    # 读取文件内容
-                    with open(file_path, 'r', encoding='utf-8') as file:
-                        content = file.readlines()
-                    
-                    # 获取不带扩展名的文件名
-                    base_name = os.path.splitext(filename)[0]
-                    
-                    # 构建新的文件开头（根据图片格式）
-                    new_content = []
-                    
-                    # 第一行：内存设置（固定，红色框内容）
-                    new_content.append("%mem=30GB\n")
-                    
-                    # 第二行：处理器数设置（固定，红色框内容）
-                    new_content.append("%nproc=20\n")
-                    
-                    # 第三行：检查点文件设置（蓝色框内容，文件名与源文件一致）
-                    new_content.append(f"%chk={base_name}.chk\n")
-                    
-                    # 第四行：计算指令（固定，根据图片）
-                    new_content.append("#p b3lyp def2svp opt=gdiis freq em=gd3bj scf=xqc\n")
-                    
-                    # 查找原文件中计算指令行之后的内容
-                    # 通常计算指令行后是标题、电荷自旋多重度、坐标等
-                    # 我们需要找到原文件中的第一个计算指令行（以#开头）
-                    calc_line_index = -1
-                    for i, line in enumerate(content):
-                        if line.strip().startswith('#'):
-                            calc_line_index = i
-                            break
-                    
-                    if calc_line_index >= 0:
-                        # 找到计算指令行后，跳过该行及其之前的链接0命令行
-                        # 查找下一个非空行，这通常是标题或电荷自旋多重度
-                        skip_lines = calc_line_index + 1
-                        # 跳过所有以%开头的行（链接0命令）
-                        while skip_lines > 0 and skip_lines < len(content) and content[skip_lines-1].strip().startswith('%'):
-                            skip_lines -= 1
-                        
-                        # 添加剩余的内容
-                        for i in range(skip_lines, len(content)):
-                            # 跳过原文件中的链接0命令行和计算指令行（因为我们已经添加了新的）
-                            line = content[i]
-                            if line.strip().startswith('%') or line.strip().startswith('#'):
-                                # 检查这一行是否是我们已经添加的内容
-                                # 如果是内存或处理器数设置，跳过
-                                if any(marker in line for marker in ['%mem', '%nproc', '%chk']):
-                                    continue
-                                # 如果是计算指令行，但我们已经添加了新的，也跳过
-                                if line.strip().startswith('#'):
-                                    continue
-                            new_content.append(line)
-                    else:
-                        # 如果没有找到#开头的行，保留从第5行开始的所有内容
-                        # 跳过可能的前4行（链接0命令和计算指令行）
-                        skip_lines = 0
-                        for i, line in enumerate(content):
-                            if skip_lines < 4 and (line.strip().startswith('%') or line.strip().startswith('#')):
-                                skip_lines += 1
-                                continue
-                            new_content.append(line)
-                    
-                    # 将新内容写回文件
-                    with open(file_path, 'w', encoding='utf-8') as file:
-                        file.writelines(new_content)
-                    
+                    modify_gjf_file(
+                        file_path,
+                        mem=mem,
+                        nproc=nproc,
+                        route_line=route_line,
+                        backup=backup,
+                    )
                     print(f"✓ 已处理: {file_path}")
                     file_count += 1
-                    
                 except Exception as e:
-                    error_msg = f"✗ 处理失败: {file_path} - 错误: {str(e)}"
+                    error_msg = f"✗ 处理失败: {file_path} - 错误: {e}"
                     print(error_msg)
                     error_files.append(error_msg)
-    
-    # 显示处理结果
-    print("\n" + "="*60)
+
+    print("\n" + "=" * 60)
     print("处理完成！")
     print(f"成功处理文件数: {file_count}")
-    
+
     if error_files:
         print(f"处理失败文件数: {len(error_files)}")
         print("\n失败的文件列表:")
@@ -106,69 +167,55 @@ def modify_gjf_files(root_folder):
     else:
         print("所有文件处理成功！")
 
+    return file_count, error_files
+
+
 def get_folder_from_user():
-    """
-    获取用户输入的文件夹路径
-    """
-    if len(sys.argv) > 1:
-        # 从命令行参数获取文件夹路径
-        folder_path = sys.argv[1]
+    """获取用户输入的文件夹路径"""
+    args = [a for a in sys.argv[1:] if a not in ('-y', '--yes')]
+    if args:
+        folder_path = args[0]
     else:
-        # 交互式输入文件夹路径
         print("高斯输入文件(.gjf)批量修改工具")
-        print("="*60)
-        print("根据图片格式要求，将修改所有.gjf文件的开头为:")
-        print("  %mem=30GB")
-        print("  %nproc=20")
+        print("=" * 60)
+        print("将修改所有 .gjf 文件的开头为:")
+        print(f"  %mem={DEFAULT_MEM}")
+        print(f"  %nproc={DEFAULT_NPROC}")
         print("  %chk=文件名.chk（自动与文件名保持一致）")
-        print("  #p b3lyp def2svp opt=gdiis freq em=gd3bj scf=xqc")
-        print("="*60)
-        print("注意：将保留文件的其余部分（标题、分子坐标等）不变")
-        print("="*60)
-        
+        print(f"  {DEFAULT_ROUTE}")
+        print("=" * 60)
+        print("注意：将保留文件的标题、坐标及 --Link1-- 后续段，并自动生成 .gjf.bak 备份")
+        print("=" * 60)
         folder_path = input("请输入要处理的文件夹路径: ").strip()
-    
-    # 去除可能的引号
+
     folder_path = folder_path.strip('"').strip("'")
-    
-    # 检查路径是否存在
     if not os.path.exists(folder_path):
         print(f"错误: 路径 '{folder_path}' 不存在！")
         return None
-    
     if not os.path.isdir(folder_path):
         print(f"错误: '{folder_path}' 不是文件夹！")
         return None
-    
     return folder_path
 
+
 def main():
-    """主函数"""
-    
-    # 获取文件夹路径
+    auto_yes = any(a in ('-y', '--yes') for a in sys.argv[1:])
     folder_path = get_folder_from_user()
-    
     if folder_path:
-        # 显示确认信息
         print(f"\n将开始处理文件夹: {folder_path}")
-        print("\n此操作将修改所有.gjf文件的以下内容：")
-        print("1. 固定开头为：")
-        print("   %mem=30GB")
-        print("   %nproc=20")
-        print("   %chk=文件名.chk（自动设置）")
-        print("   #p b3lyp def2svp opt=gdiis freq em=gd3bj scf=xqc")
-        print("\n注意：原始文件将被修改，建议先备份！")
-        
-        confirm = input("\n是否继续？(y/n): ").strip().lower()
-        
-        if confirm in ['y', 'yes', '是', '确认']:
-            print("\n开始处理...")
-            print("-"*60)
+        if auto_yes:
             modify_gjf_files(folder_path)
         else:
-            print("操作已取消。")
-    
-    input("\n按Enter键退出...")
+            confirm = input("\n是否继续？(y/n): ").strip().lower()
+            if confirm in ['y', 'yes', '是', '确认']:
+                print("\n开始处理...")
+                print("-" * 60)
+                modify_gjf_files(folder_path)
+            else:
+                print("操作已取消。")
+    if not auto_yes:
+        input("\n按Enter键退出...")
+
 
 if __name__ == "__main__":
     main()
