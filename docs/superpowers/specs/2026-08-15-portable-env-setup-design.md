@@ -1,116 +1,96 @@
-# 可移植化改造 + 一键环境安装设计
+# Portable Environment Setup & One-Click Installer Design
 
-日期：2026-08-15
-状态：已获用户批准（方案 A：Cell 0 即配置中心，不落盘；一键脚本装 xtb/gauxtb）
+Date: 2026-08-15
+Status: Approved (Option A: Cell 0 as configuration center without persisting config files; one-click scripts install xtb/gauxtb)
 
-## Context（背景与目标）
+## Context & Goals
 
-当前 GUI 换电脑/换路径后不能直接用，原因：
+Previously, moving the GUI to another machine or directory failed out of the box because:
 
-1. `g16` / `xtb` 只通过系统 PATH 查找（`shutil.which`），未装进 PATH 就找不到；
-2. xtb、gauxtb、ASE 等依赖需要用户手动安装，没有一键脚本；
-3. gauxtb 模式的 route 为 `external='python runxtb.py'`，Gaussian 用**它自己环境的 python**，若 GUI 未从激活的 conda 环境启动则断链；
-4. `_fix_3dmol_v2.py` 等开发残留脚本含硬编码个人路径。
+1. `g16` / `xtb` were only discovered via system `PATH` (`shutil.which`);
+2. `xtb`, `gauxtb`, and `ASE` required manual installation without one-click scripts;
+3. The gauxtb route uses `external='python runxtb.py'`, which relies on Gaussian invoking Python from an activated conda environment;
+4. Legacy development scripts such as `_fix_3dmol_v2.py` contained hardcoded personal paths.
 
-目标：新电脑上「装 Anaconda → 读 README 建环境 → 跑一键脚本 → （如 g16 不在 PATH 则改 Cell 0 一处）→ 启动即用」。用户主要平台为 Windows（演示用），Linux/WSL 也要支持。
+Goal: Enable a clean workflow on any new machine: install Anaconda -> follow README to create environment -> run one-click installer -> optionally set `GAUSSIAN_PATH` in Cell 0 -> launch and run. Primary target is Windows, with full Linux/WSL compatibility.
 
-**已否决的方案**：`~/.gauxtb_gui_config.json` 配置文件、独立 `gui_config.py` 模块、环境变量覆盖。配置直接写在 notebook 第一个 cell，不落盘。
+**Rejected options**: `~/.gauxtb_gui_config.json`, standalone `gui_config.py`, or extra environment-variable layers. Configuration lives directly in Cell 0 with no disk persistence.
 
-## 1. Cell 0 改造：环境检测 = 路径配置中心
+## 1. Cell 0 Refactor: Environment Diagnostics as Path Configuration Center
 
-第一个代码 cell 顶部加用户配置区：
+Top user configuration block in Cell 0:
 
 ```python
-# ==================== 用户配置区（换电脑时改这里）====================
-# 高斯可执行文件完整路径；留空 "" 则自动从 PATH 检测
-GAUSSIAN_PATH = ""   # 例如 "D:/G16W/g16.exe" 或 "/opt/g16/g16"
-# ==================================================================
+# ==================== User Configuration (Edit When Moving Machines) ====================
+# Full path to the Gaussian executable; leave "" to auto-detect from system PATH
+GAUSSIAN_PATH = ""   # e.g., "D:/G16W/g16.exe" or "/opt/g16/g16"
+# ========================================================================================
 ```
 
-检测逻辑（改造现有 `run_environment_check`）：
+Resolution logic:
 
-- `GAUSSIAN_PATH` 填了 → 校验文件存在，存在则用之，不存在打印 ❌ 明确提示；
-- 留空 → 依次 `which('g16' / 'g16.exe' / 'g09')` → 找不到为 `None`；
-- 解析结果存为 notebook 命名空间变量（cell 间共享，后续 cell 直接读）：
+- If `GAUSSIAN_PATH` is set -> verify the file exists (`is_file()`); if missing, print a clear error and refuse PATH fallback.
+- If blank -> search `g16`, `g16.exe`, `g09` on `PATH` -> `None` if unavailable.
+- Export shared namespace variables for downstream cells:
 
-| 变量 | 来源 |
-|---|---|
-| `G16_PATH` | 用户配置 → PATH 检测 → `None` |
-| `XTB_PATH` | `which('xtb')`（conda 环境激活后自然在 PATH） |
-| `PYTHON_PATH` | `sys.executable`（装 gauxtb 的那个 conda python，自动检测） |
-| `FORMCHK_PATH` | 优先 g16 同目录 `formchk(.exe)`，其次 `which` |
+| Variable | Source |
+| --- | --- |
+| `G16_PATH` | User configuration -> PATH detection -> `None` |
+| `XTB_PATH` | `shutil.which('xtb')` (automatically available inside activated conda env) |
+| `PYTHON_PATH` | `sys.executable` |
+| `FORMCHK_PATH` | Prefer `formchk(.exe)` in `g16` directory, then `shutil.which` |
 
-检测报告保持现有 ✅/❌ 风格；缺失项给出可操作提示（"请运行 install_env 脚本" / "请编辑 Cell 0 的 GAUSSIAN_PATH"）。新增警告：若 `which('python')` 与 `sys.executable` 不一致，提示 Gaussian 外部调用可能用错 python（需从激活环境启动）。
+Warn when `shutil.which('python')` resolves to a different executable than `sys.executable`, since Gaussian external calls may pick the wrong Python environment.
 
-`run_environment_check()` 返回结果 dict，供 cell 12 复用。
+`run_environment_check()` returns a structured info dictionary reused by Cell 12.
 
-## 2. GUI 新增「⚙️ 环境信息」区块（cell 12，Accordion）
+## 2. GUI "Environment Info" Accordion Panel (Cell 12)
 
-- 只读展示：`G16_PATH` / `XTB_PATH` / `PYTHON_PATH` 及 gauxtb、ASE、ipywidgets 导入状态；
-- 「重新检测」按钮：调用 cell 0 的检测函数，刷新展示并写入日志；
-- 会话内覆盖输入框（高斯路径）：填了则以该值覆盖 `G16_PATH`（仅本次会话、不落盘），Voilà 模式下无需改 cell 也能临时指路径；留空则用 cell 0 的值；填了非法路径 → 警告并回退。
+- Displays resolved `G16_PATH`, `XTB_PATH`, `PYTHON_PATH`, `FORMCHK_PATH`, and import status for `gauxtb`, `ase`, `ipywidgets`, `matplotlib`, and `numpy`.
+- **Re-detect** button re-runs environment detection, updates shared path globals, and refreshes the panel.
+- **Session override input** allows Voila users to temporarily set a Gaussian executable path for the current session without editing Cell 0; invalid paths trigger a warning and fall back to the detected path.
 
-## 3. 调用点改造
+## 3. Call-Site Integration
 
-- **Cell 4（提交计算）**：`shutil.which('g16'/'g16.exe')` 改为读 `G16_PATH`；为 `None` 时拒绝提交，日志明确指引（改 Cell 0 或会话内覆盖框）。
-- **Cell 12（formchk 转换）**：改用 `FORMCHK_PATH`；找不到时跳过 .fchk 转换并警告（与现状行为一致，只是路径来源变了）。
-- **Route 中的 python**：保持 `external='python runxtb.py'` 不变——前提是从激活的 conda 环境启动（README 强调）。不再做 wrapper 方案（YAGNI，现状在激活环境下已工作正常）。
-- 不引入新 Python 依赖。
+- **Cell 4 (Job Submission)**: `find_g16()` reads `G16_PATH` and accepts `g16_path` pass-through in `submit_gaussian_async`.
+- **Cell 12 (formchk conversion)**: Resolves `formchk` from the effective `g16` directory first, then `FORMCHK_PATH`, then `PATH`.
+- **Route command**: Keeps `external='python runxtb.py'` unchanged and prepends the active conda Python directories to the Gaussian child process `PATH`.
 
-## 4. 一键安装脚本 `install_env.bat` / `install_env.sh`
+## 4. One-Click Installers (`install_env.bat` / `install_env.sh`)
 
-**前提**（README 写清楚）：用户已装 Anaconda，并已创建、激活虚拟环境：
+Prerequisites (documented in README):
 
 ```bash
 conda create -n gauxtb_env python=3.10 -y
 conda activate gauxtb_env
 ```
 
-脚本步骤（两个平台一致）：
-
+Steps:
 1. `conda install -c conda-forge xtb -y`
-2. `pip install ase ipywidgets voila matplotlib numpy`
+2. `pip install -r requirements.txt`
 3. `pip install git+https://github.com/978142355/gauxtb.git`
-4. 自检并打印结果：`xtb --version`、`python -c "import gauxtb, ase, ipywidgets, voila"`
-5. 提示下一步：如 g16 不在 PATH 则编辑 Cell 0 → 双击 `voila_run.bat` 启动
+4. Self-check: `xtb --version` and importing `gauxtb, ase, ipywidgets, voila, matplotlib, numpy`
+5. Print next-step instructions.
 
-脚本**不**探测 conda 位置（环境已激活，直接调用 `conda`/`pip`），保持简单。失败时输出明确错误（如 pip 网络失败、git 未安装）。
+## 5. README & Cleanup
 
-## 5. README 改造
+- Add a 5-minute Quick Start section emphasizing launching from an activated conda environment.
+- Remove legacy hardcoded scripts (`_fix_3dmol_v2.py` and `convert_out_to_gjf_ASE_step1.py`).
+- Keep `batch_modify_gjf_header.py` as a standalone batch header utility.
 
-- 新增「🚀 新电脑 5 分钟上手」章节（中文为主）：① 装 Anaconda → ② 创建并激活虚拟环境 → ③ 运行 `install_env` → ④ 编辑 Cell 0 高斯路径（若 g16 不在 PATH）→ ⑤ 双击 `voila_run.bat`。
-- 强调：必须从 **Anaconda Prompt / 激活的环境**启动 Voilà（保证 voila、xtb、python 在 PATH，Gaussian 外部调用 python 才能找到 gauxtb）。
-- Voilà 模式说明：`--strip_sources` 下无法改 cell，改路径请在 Jupyter 里编辑 Cell 0，或用 GUI 会话内覆盖框。
-- 更新目录结构（新增 `install_env.bat/.sh`，删除 `_fix_3dmol_v2.py`、`convert_out_to_gjf_ASE_step1.py`）。
+## 6. Error Handling Matrix
 
-## 6. 清理开发残留
+| Scenario | Behavior |
+| --- | --- |
+| `GAUSSIAN_PATH` configured but invalid | Cell 0 reports error; submission refuses PATH fallback |
+| `G16_PATH` is `None` | Submit button blocks and guides user to Cell 0 / override input |
+| `xtb` or `gauxtb` missing | Environment report flags missing dependency and suggests `install_env` |
+| Invalid session override path | Logs warning and falls back to Cell 0 detected path |
+| `formchk` missing | Logs warning and skips `.chk -> .fchk` conversion |
+| `which('python')` != `sys.executable` | Displays mismatch warning |
 
-- 删除 `_fix_3dmol_v2.py`：一次性开发脚本，硬编码 `d:/TEMP/ReBigCreative/gauxtb_gui.ipynb`。
-- 删除 `convert_out_to_gjf_ASE_step1.py`：硬编码 `DA_TS.out`/`output.gjf` 的示例脚本，功能已被 GUI 与 step2 取代。
-- `修改gjf开头脚本.py` 保留不动：独立批量工具，与本需求无关；其硬编码 %mem/%nproc 属业务默认值，不在本次范围。
+## 7. Verification
 
-## 7. 错误处理
-
-| 场景 | 行为 |
-|---|---|
-| `GAUSSIAN_PATH` 填了但不存在 | Cell 0 报 ❌ + 明确路径提示；提交被拒 |
-| `G16_PATH` 为 `None` | 提交按钮拒绝，日志指引改 Cell 0 / 会话覆盖框 |
-| xtb / gauxtb 未安装 | 环境报告 ❌ + "请运行 install_env 脚本" |
-| 会话覆盖框填非法路径 | 警告并回退到检测值 |
-| formchk 找不到 | 跳过 .fchk 转换，日志警告 |
-| `which('python')` ≠ `sys.executable` | 环境报告警告（Gaussian 外部调用可能用错 python） |
-
-## 8. 验证
-
-- **本机（WSL，无 g16/xtb）**：
-  - 从 notebook 提取各 cell 源码做 `py_compile` 语法检查；
-  - 独立运行 cell 0 检测逻辑：验证空配置 → PATH 检测 → None 分支不崩，报告格式正确；
-  - 单元级覆盖：假路径 / 真路径（临时文件） / 空值三分支；
-  - `bash -n install_env.sh` 语法检查；`.bat` 本机无法执行，靠走查 + 用户真机验证。
-- **Windows 真机（用户执行）**：按 README 流程走通：建环境 → `install_env.bat` → 编辑 Cell 0 → Voilà 启动 → `test/DA` 算例跑通 TS→ASE→IRC 全链路。
-
-## 范围外（本次不做）
-
-- route 默认值 / %mem / %nproc / IRC maxpoint 可配置化（GUI 已有界面按文件改）；
-- wrapper 脚本方案解决 python 路径（激活环境启动即可，README 已强调）；
-- `修改gjf开头脚本.py` 参数化。
+- Automated pytest suite covering Cell 0, Cell 2, Cell 4, Cell 6, Cell 8, Cell 10, Cell 12, and standalone scripts.
+- Syntax compilation checks across all notebook cells and Python files (`-W error::SyntaxWarning`), plus `bash -n` on shell scripts.
+- End-to-end validation on Windows with Gaussian 16 and xtb using the `test/DA` Diels-Alder benchmark.

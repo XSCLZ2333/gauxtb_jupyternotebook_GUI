@@ -1,7 +1,8 @@
 """
-Cell 0 环境检测逻辑单元测试。
-从 gauxtb_gui.ipynb 提取 cell 0 源码执行（跳过末尾执行块），
-验证 resolve_gaussian_path / resolve_formchk_path / collect_environment_info。
+Unit tests for Cell 0 environment detection logic.
+Extracts Cell 0 source from gauxtb_gui.ipynb (excluding the execution block)
+and verifies resolve_gaussian_path, resolve_formchk_path, collect_environment_info,
+and check_python_package.
 """
 import json
 import sys
@@ -11,15 +12,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 NB_PATH = ROOT / 'gauxtb_gui.ipynb'
 
-EXEC_MARKER = '# 执行检测，结果写入全局变量供后续 Cell 使用'
+EXEC_MARKER = '# Run environment check and export global path variables for subsequent cells'
 
 
 def load_cell0_namespace():
-    """提取 cell 0 源码（去掉末尾执行块），exec 到独立命名空间并返回"""
+    """Extract Cell 0 source up to EXEC_MARKER and execute it in an isolated namespace"""
     nb = json.loads(NB_PATH.read_text(encoding='utf-8'))
     src = ''.join(nb['cells'][0]['source'])
     marker_idx = src.find(EXEC_MARKER)
-    assert marker_idx >= 0, 'cell 0 中未找到执行块标记'
+    assert marker_idx >= 0, 'Execution block marker not found in Cell 0'
     src = src[:marker_idx]
     ns = {'__name__': '__env_detect_test__'}
     exec(compile(src, '<cell0>', 'exec'), ns)
@@ -41,7 +42,7 @@ def test_resolve_gaussian_path_configured_existing_returns_path():
 
 
 def test_resolve_gaussian_path_empty_never_raises():
-    # 空配置 → PATH 检测（本机可能找不到 g16，结果为 None 或字符串均可）
+    # Empty config -> PATH lookup (returns None or executable path string)
     result = NS['resolve_gaussian_path']('')
     assert result is None or isinstance(result, str)
 
@@ -74,7 +75,7 @@ def test_collect_environment_info_shape():
 
 
 def test_check_python_package_returns_false_on_import_oserror(monkeypatch):
-    # DLL 加载失败等非 ImportError 的导入期异常也应判为「不可用」，而非让 Cell 0 崩溃
+    # Non-ImportError import failures (e.g., DLL load errors) should return False without crashing Cell 0
     import importlib
 
     def boom(name):

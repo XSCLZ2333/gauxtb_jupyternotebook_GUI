@@ -1,7 +1,6 @@
 """
-Notebook 调用链契约测试：验证 cell 4 / cell 12 使用 Cell 0 的路径变量。
-（结构化断言，防止后续改动悄悄退回 PATH-only 查找）
-Task 3 / Task 4 会向本文件追加断言。
+Notebook call-chain contract tests: verify Cell 4 and Cell 12 consume Cell 0 path variables
+and enforce thread safety and submission-time snapshots.
 """
 import json
 from pathlib import Path
@@ -46,14 +45,14 @@ def test_cell12_env_panel_in_layout():
 
 
 def test_cell4_find_g16_refuses_fallback_when_config_invalid():
-    # 显式配置 GAUSSIAN_PATH 但校验失败时，find_g16 不得静默回退 PATH
+    # Explicitly configured invalid GAUSSIAN_PATH must not silently fall back to PATH
     src = CELLS[4]
     assert "globals().get('GAUSSIAN_PATH'" in src
     assert 'if user_cfg:' in src
 
 
 def test_cell12_on_done_uses_submit_snapshot():
-    # on_done 后台回调读提交时快照，而非实时控件值（防止计算期间切换模式/输入框竞态）
+    # Background on_done callback must read submit-time snapshots rather than live widget values
     src = CELLS[12]
     assert 'current_mode = mode_toggle.value' in src
     assert 'original_gjf = gjf_path' in src
@@ -61,13 +60,13 @@ def test_cell12_on_done_uses_submit_snapshot():
 
 
 def test_cell12_refresh_syncs_path_globals():
-    # 「重新检测」须把新检测结果写回共享路径变量，否则仅刷新展示而提交仍用旧值
+    # Re-detect button must sync updated path results back into global path variables
     src = CELLS[12]
     assert "globals()[f'{_key.upper()}_PATH']" in src
 
 
 def test_cell12_background_threads_use_tlog():
-    # 后台回调须用线程安全的 _tlog（append_stdout），防止 ipywidgets 输出丢失
+    # Background callbacks must use thread-safe _tlog (append_stdout)
     src = CELLS[12]
     assert 'def _tlog(msg, level="info")' in src
     assert src.count('_tlog(') >= 8

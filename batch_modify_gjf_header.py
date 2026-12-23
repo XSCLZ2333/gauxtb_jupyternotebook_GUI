@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
-修改gjf开头脚本.py
-批量遍历文件夹及其子文件夹，统一修改所有 .gjf 文件的 Link 0 与路由段，
-保留标题、电荷/自旋多重度、坐标以及后续 --Link1-- 段不变，并在修改前生成 .gjf.bak 备份。
+batch_modify_gjf_header.py
+Recursively traverse a directory and update Link 0 and route headers of all .gjf files
+while preserving title, charge/multiplicity, molecular coordinates, %oldchk, and --Link1-- sections.
+Creates a .gjf.bak backup before modifying each file by default.
 """
 
 import os
@@ -29,8 +30,9 @@ def _is_charge_mult_line(line: str) -> bool:
 
 def find_title_line(lines):
     """
-    定位 .gjf 首个任务块中的标题起始行索引（支持多行路由、多行标题、纯数字标题）。
-    仅处理首个 --Link1-- 之前的头部，不会破坏后续多步任务段。
+    Locate the starting index of the title block in the first Gaussian job step
+    (supports multi-line routes, multi-line titles, and numeric titles).
+    Only inspects content before the first --Link1-- separator.
     """
     n = len(lines)
     link1_idx = n
@@ -61,7 +63,7 @@ def find_title_line(lines):
             if idx < link1_idx and _is_charge_mult_line(lines[idx]):
                 return title_start
 
-    # 兜底：跳过 % / # 查找严格整数电荷自旋行
+    # Fallback: scan for first integer charge/multiplicity line
     start = route_start + 1 if route_start is not None else 0
     for i in range(start, link1_idx):
         stripped = lines[i].strip()
@@ -92,7 +94,7 @@ def modify_gjf_file(
     route_line: str = DEFAULT_ROUTE,
     backup: bool = True,
 ):
-    """修改单个 .gjf 文件头部，保留标题、坐标及 --Link1-- 后的全部内容。"""
+    """Update the header of a single .gjf file while preserving body and --Link1-- steps."""
     p = Path(file_path)
     original_content = p.read_text(encoding='utf-8', errors='replace')
     normalized = original_content.replace('\r\n', '\n').replace('\r', '\n')
@@ -100,7 +102,7 @@ def modify_gjf_file(
 
     title_idx = find_title_line(lines)
     if title_idx is None:
-        raise ValueError("未找到标题/电荷自旋行，无法安全替换头部")
+        raise ValueError("Title/charge-multiplicity section not found; cannot safely replace header")
 
     if backup:
         backup_path = p.with_suffix('.gjf.bak')
@@ -132,7 +134,7 @@ def modify_gjf_files(
     route_line: str = DEFAULT_ROUTE,
     backup: bool = True,
 ):
-    """遍历文件夹及其子文件夹，修改所有 .gjf 文件的开头部分"""
+    """Recursively update all .gjf files under root_folder"""
     file_count = 0
     error_files = []
 
@@ -148,52 +150,52 @@ def modify_gjf_files(
                         route_line=route_line,
                         backup=backup,
                     )
-                    print(f"✓ 已处理: {file_path}")
+                    print(f"[OK] Processed: {file_path}")
                     file_count += 1
                 except Exception as e:
-                    error_msg = f"✗ 处理失败: {file_path} - 错误: {e}"
+                    error_msg = f"[ERROR] Failed: {file_path} - {e}"
                     print(error_msg)
                     error_files.append(error_msg)
 
     print("\n" + "=" * 60)
-    print("处理完成！")
-    print(f"成功处理文件数: {file_count}")
+    print("Batch processing completed!")
+    print(f"Succeeded: {file_count}")
 
     if error_files:
-        print(f"处理失败文件数: {len(error_files)}")
-        print("\n失败的文件列表:")
+        print(f"Failed: {len(error_files)}")
+        print("\nFailed files:")
         for error in error_files:
             print(f"  {error}")
     else:
-        print("所有文件处理成功！")
+        print("All files processed successfully!")
 
     return file_count, error_files
 
 
 def get_folder_from_user():
-    """获取用户输入的文件夹路径"""
+    """Resolve target directory from CLI arguments or interactive prompt"""
     args = [a for a in sys.argv[1:] if a not in ('-y', '--yes')]
     if args:
         folder_path = args[0]
     else:
-        print("高斯输入文件(.gjf)批量修改工具")
+        print("Gaussian Input (.gjf) Batch Header Modifier")
         print("=" * 60)
-        print("将修改所有 .gjf 文件的开头为:")
+        print("All .gjf headers will be updated to:")
         print(f"  %mem={DEFAULT_MEM}")
         print(f"  %nproc={DEFAULT_NPROC}")
-        print("  %chk=文件名.chk（自动与文件名保持一致）")
+        print("  %chk=<filename>.chk (auto-matched to filename)")
         print(f"  {DEFAULT_ROUTE}")
         print("=" * 60)
-        print("注意：将保留文件的标题、坐标及 --Link1-- 后续段，并自动生成 .gjf.bak 备份")
+        print("Note: Title, coordinates, and --Link1-- steps are preserved; .gjf.bak backups are created.")
         print("=" * 60)
-        folder_path = input("请输入要处理的文件夹路径: ").strip()
+        folder_path = input("Enter target directory path: ").strip()
 
     folder_path = folder_path.strip('"').strip("'")
     if not os.path.exists(folder_path):
-        print(f"错误: 路径 '{folder_path}' 不存在！")
+        print(f"Error: Path '{folder_path}' does not exist!")
         return None
     if not os.path.isdir(folder_path):
-        print(f"错误: '{folder_path}' 不是文件夹！")
+        print(f"Error: '{folder_path}' is not a directory!")
         return None
     return folder_path
 
@@ -202,19 +204,19 @@ def main():
     auto_yes = any(a in ('-y', '--yes') for a in sys.argv[1:])
     folder_path = get_folder_from_user()
     if folder_path:
-        print(f"\n将开始处理文件夹: {folder_path}")
+        print(f"\nTarget directory: {folder_path}")
         if auto_yes:
             modify_gjf_files(folder_path)
         else:
-            confirm = input("\n是否继续？(y/n): ").strip().lower()
-            if confirm in ['y', 'yes', '是', '确认']:
-                print("\n开始处理...")
+            confirm = input("\nProceed? (y/n): ").strip().lower()
+            if confirm in ['y', 'yes']:
+                print("\nProcessing...")
                 print("-" * 60)
                 modify_gjf_files(folder_path)
             else:
-                print("操作已取消。")
+                print("Operation cancelled.")
     if not auto_yes:
-        input("\n按Enter键退出...")
+        input("\nPress Enter to exit...")
 
 
 if __name__ == "__main__":

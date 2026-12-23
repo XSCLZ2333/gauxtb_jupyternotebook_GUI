@@ -1,6 +1,6 @@
 """
-Cell 4 find_g16 行为测试（真实执行源码，向命名空间注入 G16_PATH / GAUSSIAN_PATH）。
-补充契约测试的结构断言：验证「显式配置但校验失败 → 拒绝提交，不回退 PATH」的实际行为。
+Behavior tests for Cell 4 find_g16 (executes actual cell source with injected G16_PATH / GAUSSIAN_PATH).
+Verifies that an explicitly configured but invalid GAUSSIAN_PATH refuses PATH fallback.
 """
 import json
 import tempfile
@@ -33,14 +33,14 @@ def test_find_g16_uses_valid_g16_path():
 
 
 def test_find_g16_refuses_fallback_when_config_invalid():
-    # 显式配置了不存在的路径 → G16_PATH 为 None → 必须返回 None（不得回退 PATH）
+    # Explicitly configured missing path -> G16_PATH is None -> must return None (no PATH fallback)
     NS4['G16_PATH'] = None
     NS4['GAUSSIAN_PATH'] = 'Z:/no/such/g16.exe'
     assert NS4['find_g16']() is None
 
 
 def test_find_g16_path_fallback_when_unconfigured():
-    # 未显式配置时保留 PATH 检测兜底（本机可能没有 g16，结果为 None 或路径均可）
+    # Unconfigured -> retains PATH fallback (returns None or path string)
     NS4['G16_PATH'] = None
     NS4['GAUSSIAN_PATH'] = ''
     result = NS4['find_g16']()

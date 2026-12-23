@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
 plot_irc_debug.py
-调试工具：从 Gaussian IRC .out 文件中提取数据 → CSV → 画图。
-支持三种调用方式:
-  1. python plot_irc_debug.py <outfile> <outpng>     # 一键: 提取+画图
-  2. python plot_irc_debug.py --csv <outfile> [csv]   # 仅提取 CSV
-  3. python plot_irc_debug.py --plot <csvfile> [png]  # 仅从 CSV 画图
+Debug utility: extract IRC data from a Gaussian IRC .out file -> CSV -> PNG plot.
+Supports three invocation modes:
+  1. python plot_irc_debug.py <outfile> <outpng>          # One-step: extract + plot
+  2. python plot_irc_debug.py --csv <outfile> [csvpath]   # Extract CSV only
+  3. python plot_irc_debug.py --plot <csvfile> [pngpath]  # Plot from CSV only
 """
 
 import sys
@@ -14,10 +14,10 @@ from pathlib import Path
 
 
 def parse_irc_table(out_path: str):
-    """从 IRC .out 文件中解析能量和反应坐标表格"""
+    """Parse energy and reaction coordinate table from an IRC .out file"""
     p = Path(out_path)
     if not p.is_file():
-        print(f"[ERROR] 文件不存在: {out_path}", file=sys.stderr)
+        print(f"[ERROR] File not found: {out_path}", file=sys.stderr)
         return [], []
     try:
         content = p.read_text(encoding='utf-8', errors='replace')
@@ -26,7 +26,7 @@ def parse_irc_table(out_path: str):
     marker = "Summary of reaction path following"
     idx = content.find(marker)
     if idx < 0:
-        print("[ERROR] 未找到 IRC 表格标记", file=sys.stderr)
+        print("[ERROR] IRC table marker not found", file=sys.stderr)
         return [], []
     tail = content[idx + len(marker):]
     energies = []
@@ -59,7 +59,7 @@ def parse_irc_table(out_path: str):
 
 
 def extract_to_csv(out_path: str, csv_path: str = ""):
-    """提取 IRC 数据到 CSV"""
+    """Extract IRC data to CSV"""
     energies, rxcoords = parse_irc_table(out_path)
     if not energies:
         return 1
@@ -72,15 +72,15 @@ def extract_to_csv(out_path: str, csv_path: str = ""):
         writer.writerow(['index', 'energy', 'rxcoord'])
         for i, (e, r) in enumerate(zip(energies, rxcoords), start=1):
             writer.writerow([i, e, r])
-    print(f"[OK] CSV 已保存: {csv_file} ({len(energies)} 个点)")
+    print(f"[OK] CSV saved: {csv_file} ({len(energies)} points)")
     return 0
 
 
 def plot_from_csv(csv_path: str, png_path: str = "", title: str = ""):
-    """从 CSV 文件读取数据并画图（兼容 UTF-8 BOM 及大小写列名）"""
+    """Read IRC data from CSV (supports UTF-8 BOM and case-insensitive headers) and plot PNG"""
     csv_p = Path(csv_path)
     if not csv_p.is_file():
-        print(f"[ERROR] CSV 文件不存在: {csv_path}", file=sys.stderr)
+        print(f"[ERROR] CSV file not found: {csv_path}", file=sys.stderr)
         return 2
     energies, rxcoords = [], []
     try:
@@ -91,17 +91,17 @@ def plot_from_csv(csv_path: str, png_path: str = "", title: str = ""):
                 energies.append(float(norm['energy']))
                 rxcoords.append(float(norm['rxcoord']))
     except Exception as e:
-        print(f"[ERROR] 读取 CSV 失败: {e}", file=sys.stderr)
+        print(f"[ERROR] Failed to read CSV: {e}", file=sys.stderr)
         return 2
     if not energies:
-        print("[ERROR] CSV 中无数据", file=sys.stderr)
+        print("[ERROR] CSV contains no data", file=sys.stderr)
         return 2
     try:
         import matplotlib
         matplotlib.use('Agg')
         import matplotlib.pyplot as plt
     except ImportError:
-        print('[ERROR] matplotlib 未安装', file=sys.stderr)
+        print('[ERROR] matplotlib is not installed', file=sys.stderr)
         return 3
     if not png_path:
         png_path = str(csv_p.with_suffix('')) + '_curve.png'
@@ -119,15 +119,15 @@ def plot_from_csv(csv_path: str, png_path: str = "", title: str = ""):
     fig.tight_layout()
     fig.savefig(png_path, format='png', dpi=150, bbox_inches='tight')
     plt.close(fig)
-    print(f"[OK] PNG 已保存: {png_path} ({len(energies)} 个点)")
+    print(f"[OK] PNG saved: {png_path} ({len(energies)} points)")
     return 0
 
 
 def plot_irc_curve(out_path: str, out_png: str):
-    """一键: 提取 IRC 数据 → CSV → PNG"""
+    """One-step pipeline: extract IRC data -> CSV -> PNG"""
     energies, rxcoords = parse_irc_table(out_path)
     if not energies:
-        print(f"[ERROR] NO DATA found in {out_path}", file=sys.stderr)
+        print(f"[ERROR] No IRC data found in {out_path}", file=sys.stderr)
         return 2
     csv_path = str(Path(out_path).with_suffix('')) + '_irc.csv'
     extract_to_csv(out_path, csv_path)

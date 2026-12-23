@@ -10,7 +10,7 @@ env/
 .ipynb_checkpoints/
 .virtual_documents/
 
-# Gaussian 临时/scratch 文件 / Gaussian scratch files
+# Gaussian scratch files
 *.rwf
 *.int
 *.d2e
@@ -19,7 +19,7 @@ env/
 *.EIn
 *.EOu
 
-# xtb 运行时产物 / xtb runtime artifacts
+# xtb runtime artifacts
 xtb_std.out
 xtbrestart
 xtbhess.xyz
@@ -33,6 +33,6 @@ charges
 wbo
 vibspectrum
 
-# 操作系统 / OS
+# OS
 .DS_Store
 Thumbs.db

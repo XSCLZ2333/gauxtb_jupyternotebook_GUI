@@ -2,8 +2,7 @@
 setlocal
 chcp 65001 >nul
 cd /d "%~dp0"
-REM 启动 Voila 网页应用（隐藏代码单元格，端口 8866）
-REM Launch Voila web app (hide source cells, port 8866)
+REM Launch Voila standalone web app (hide source cells, port 8866)
 
 set "CONDA_BAT="
 where conda >nul 2>nul
@@ -30,14 +29,14 @@ if not errorlevel 1 (
 )
 
 if not defined CONDA_BAT (
-    echo ❌ 未找到 conda，请先安装 Anaconda/Miniconda，或在 Anaconda Prompt 中运行本脚本。
+    echo [ERROR] conda not found. Install Anaconda/Miniconda or run this script from Anaconda Prompt.
     pause
     exit /b 1
 )
 
 call "%CONDA_BAT%" activate gauxtb_env
 if errorlevel 1 (
-    echo ⚠️ 未找到 conda 环境 gauxtb_env，请先按 README 快速上手创建并运行 install_env.bat
+    echo [WARN] Conda environment 'gauxtb_env' not found. Follow the README Quick Start and run install_env.bat first.
     pause
     exit /b 1
 )

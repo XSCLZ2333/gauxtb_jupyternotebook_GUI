@@ -1,20 +1,19 @@
 #!/usr/bin/env python3
 """
 convert_out_to_gjf_ASE_step2.py
-从 Gaussian IRC .out 文件解析 Summary 表格并提取 TS 结构（traj[0]）保存为 .gjf。
+Parse the Gaussian IRC Summary table and extract the TS geometry (traj[0]) to a .gjf input file.
 
-用法:
+Usage:
     python convert_out_to_gjf_ASE_step2.py <XXX_IRC.out>
 """
 
 import os
 import re
 import sys
-from pathlib import Path
 
 
 def parse_charge_mult_from_out(out_file: str):
-    """从 Gaussian .out 文件中读取 Charge 和 Multiplicity，失败时回退 (0, 1)"""
+    """Read Charge and Multiplicity from a Gaussian .out file; fallback to (0, 1)"""
     pattern = re.compile(r'Charge\s*=\s*(-?\d+)\s+Multiplicity\s*=\s*(\d+)')
     try:
         with open(out_file, 'r', encoding='utf-8', errors='replace') as f:
@@ -29,13 +28,13 @@ def parse_charge_mult_from_out(out_file: str):
 
 def parse_irc_summary(out_file: str):
     """
-    解析 IRC Summary 表格，定位 RxCoord=0.00000 & Energy=0.00000 的 TS。
+    Parse the IRC Summary table and locate the TS point (RxCoord=0.00000, Energy=0.00000).
 
-    返回:
-      - ts_summary_row: TS 在 Summary 表格中的 1-based 行号
-      - n_reverse:      TS 之前的 REVERSE 路径点数
-      - n_forward:      TS 之后的 FORWARD 路径点数
-      - total:          表格总点数
+    Returns:
+      - ts_summary_row: 1-based row index of the TS in the Summary table
+      - n_reverse:      number of REVERSE path points before TS
+      - n_forward:      number of FORWARD path points after TS
+      - total:          total number of points in the Summary table
     """
     with open(out_file, 'r', encoding='utf-8', errors='replace') as f:
         lines = f.readlines()
@@ -43,11 +42,11 @@ def parse_irc_summary(out_file: str):
     start = None
     for i, line in enumerate(lines):
         if 'Summary of reaction path following' in line:
-            start = i + 3  # 跳过两行表头 + 一行分隔线
+            start = i + 3  # Skip two header lines + separator line
             break
 
     if start is None:
-        raise ValueError("❌ 没找到 IRC Summary 表格")
+        raise ValueError("IRC Summary table not found")
 
     rows = []
     for line in lines[start:]:
@@ -65,9 +64,9 @@ def parse_irc_summary(out_file: str):
                 continue
 
     if not rows:
-        raise ValueError("❌ Summary 表格中无数据行")
+        raise ValueError("No data rows found in IRC Summary table")
 
-    # 优先匹配 RxCoord == 0 且 Energy == 0，其次 RxCoord == 0，再次 Energy == 0
+    # Prefer row where both RxCoord == 0 and Energy == 0; fall back to RxCoord == 0, then Energy == 0
     ts_idx = None
     for i, (step, energy, rxcoord) in enumerate(rows):
         if abs(rxcoord) < 1e-6 and abs(energy) < 1e-6:
@@ -85,7 +84,7 @@ def parse_irc_summary(out_file: str):
                 break
 
     if ts_idx is None:
-        raise ValueError("❌ Summary 中未找到 RxCoord=0 / Energy=0 的 TS 行")
+        raise ValueError("TS row (RxCoord=0 / Energy=0) not found in Summary table")
 
     ts_summary_row = ts_idx + 1  # 1-based
     n_reverse = ts_idx
@@ -95,12 +94,12 @@ def parse_irc_summary(out_file: str):
 
 def main():
     if len(sys.argv) != 2:
-        print("用法: python convert_out_to_gjf_ASE_step2.py <XXX_IRC.out>")
+        print("Usage: python convert_out_to_gjf_ASE_step2.py <XXX_IRC.out>")
         sys.exit(1)
 
     out_file = sys.argv[1]
     if not os.path.isfile(out_file):
-        print(f"❌ 文件不存在: {out_file}")
+        print(f"[ERROR] File not found: {out_file}")
         sys.exit(1)
 
     import ase.io
@@ -109,23 +108,23 @@ def main():
     out_dir = os.path.dirname(out_file) or '.'
     gjf_file = os.path.join(out_dir, f'{base}_TS.gjf')
 
-    # 1. 解析 Summary 表格，定位 TS
+    # 1. Parse Summary table and locate TS
     ts_row, n_reverse, n_forward, total = parse_irc_summary(out_file)
-    print(f"✅ Summary 表格: 共 {total} 个点")
-    print(f"   REVERSE {n_reverse} 点  →  TS (RxCoord=0, Energy=0) 第 {ts_row} 行  ←  FORWARD {n_forward} 点")
+    print(f"[OK] Summary table: {total} points total")
+    print(f"   REVERSE {n_reverse} pts -> TS (RxCoord=0, Energy=0) row {ts_row} <- FORWARD {n_forward} pts")
 
-    # 2. 读取电荷/自旋多重度与 ASE 轨迹
+    # 2. Read charge/multiplicity and ASE trajectory
     charge, mult = parse_charge_mult_from_out(out_file)
     traj = ase.io.read(out_file, index=':')
     if not isinstance(traj, list):
         traj = [traj]
-    print(f"✅ ASE 轨迹: 共 {len(traj)} 帧 (charge={charge}, mult={mult})")
+    print(f"[OK] ASE trajectory: {len(traj)} frames (charge={charge}, mult={mult})")
 
-    # 3. TS 帧定位：.out 中坐标块按 TS(第0帧) → FORWARD → REVERSE 顺序
+    # 3. Coordinate blocks in Gaussian IRC .out follow TS (frame 0) -> FORWARD -> REVERSE order
     ts_traj_idx = 0
-    print(f"✅ TS → ASE 第 {ts_traj_idx + 1} 帧（Summary 第 {ts_row} 行，已交叉验证）")
+    print(f"[OK] TS -> ASE frame {ts_traj_idx + 1} (cross-checked with Summary row {ts_row})")
 
-    # 4. 输出过渡态优化 .gjf
+    # 4. Write DFT TS optimization .gjf
     ase.io.write(
         gjf_file,
         traj[ts_traj_idx],
@@ -137,7 +136,7 @@ def main():
         charge=charge,
         mult=mult,
     )
-    print(f"✅ 已生成: {gjf_file}")
+    print(f"[OK] Generated: {gjf_file}")
 
 
 if __name__ == '__main__':

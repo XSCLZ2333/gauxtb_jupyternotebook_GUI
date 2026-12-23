@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
 plot_irc_from_csv.py
-从 CSV 文件读取 IRC 数据并绘制 Energy vs RxCoord 曲线图。
+Read IRC data from a CSV file and plot the Energy vs. RxCoord profile.
 
-用法:
+Usage:
     python plot_irc_from_csv.py <irc_csv_file> [output_png] [title]
 
-示例:
+Examples:
     python plot_irc_from_csv.py DA_TS_IRC_irc.csv
-    python plot_irc_from_csv.py IRC路径能量.csv irc_curve.png
+    python plot_irc_from_csv.py irc_path_energy.csv irc_curve.png
 """
 
 import sys
@@ -18,12 +18,12 @@ from pathlib import Path
 
 def read_irc_csv(csv_path: str):
     """
-    从 CSV 读取 IRC 数据（兼容 UTF-8 BOM 及大小写列名，如 Energy/energy, RxCoord/rxcoord）。
-    返回: (energies: list[float], rxcoords: list[float])
+    Read IRC data from CSV (supports UTF-8 BOM and case-insensitive column headers).
+    Returns: (energies: list[float], rxcoords: list[float])
     """
     csv_p = Path(csv_path)
     if not csv_p.is_file():
-        print(f"[ERROR] CSV 文件不存在: {csv_path}", file=sys.stderr)
+        print(f"[ERROR] CSV file not found: {csv_path}", file=sys.stderr)
         return [], []
 
     energies = []
@@ -36,7 +36,7 @@ def read_irc_csv(csv_path: str):
                 energies.append(float(norm['energy']))
                 rxcoords.append(float(norm['rxcoord']))
     except Exception as e:
-        print(f"[ERROR] 读取 CSV 失败: {e}", file=sys.stderr)
+        print(f"[ERROR] Failed to read CSV: {e}", file=sys.stderr)
         return [], []
 
     return energies, rxcoords
@@ -44,8 +44,8 @@ def read_irc_csv(csv_path: str):
 
 def plot_from_csv(csv_path: str, png_path: str = "", title: str = ""):
     """
-    从 CSV 文件读取数据并绘图保存为 PNG。
-    返回: 0=成功, 非0=失败
+    Read IRC data from CSV and save the plotted curve as a PNG image.
+    Returns: 0 on success, non-zero on failure.
     """
     energies, rxcoords = read_irc_csv(csv_path)
     if not energies:
@@ -56,10 +56,9 @@ def plot_from_csv(csv_path: str, png_path: str = "", title: str = ""):
         matplotlib.use('Agg')
         import matplotlib.pyplot as plt
     except ImportError:
-        print("[ERROR] matplotlib 未安装！请运行: pip install matplotlib", file=sys.stderr)
+        print("[ERROR] matplotlib is not installed! Run: pip install matplotlib", file=sys.stderr)
         return 3
 
-    # 确定 PNG 输出路径
     if png_path:
         png_file = Path(png_path)
     else:
@@ -67,14 +66,13 @@ def plot_from_csv(csv_path: str, png_path: str = "", title: str = ""):
         out_dir = Path(csv_path).parent
         png_file = out_dir / f"{csv_stem.replace('_irc', '')}_irc_curve.png"
 
-    # 绘图
     fig, ax = plt.subplots(figsize=(10, 6))
     ax.plot(rxcoords, energies, 'b-o', markersize=5, linewidth=2.0, label='IRC path')
     ax.axhline(y=0, color='gray', linestyle='--', linewidth=0.8, alpha=0.7)
     ax.axvline(x=0, color='gray', linestyle='--', linewidth=0.8, alpha=0.7)
     ax.plot(0, 0, 'r*', markersize=14, label='TS (Transition State)')
 
-    # 按反应坐标正负方向标注 Reverse (RxCoord < 0) 与 Forward (RxCoord > 0)
+    # Label Reverse (RxCoord < 0) and Forward (RxCoord > 0) based on coordinate sign
     if rxcoords[0] <= rxcoords[-1]:
         rev_pt, fwd_pt = (rxcoords[0], energies[0]), (rxcoords[-1], energies[-1])
     else:
@@ -98,10 +96,10 @@ def plot_from_csv(csv_path: str, png_path: str = "", title: str = ""):
     fig.savefig(str(png_file), format='png', dpi=150, bbox_inches='tight')
     plt.close(fig)
 
-    print(f"[OK] IRC 曲线已保存: {png_file}")
-    print(f"     数据点数: {len(energies)}")
-    print(f"     能量范围: {min(energies):.6f} ~ {max(energies):.6f}")
-    print(f"     反应坐标: {min(rxcoords):.4f} ~ {max(rxcoords):.4f}")
+    print(f"[OK] IRC curve saved: {png_file}")
+    print(f"     Data points: {len(energies)}")
+    print(f"     Energy range: {min(energies):.6f} ~ {max(energies):.6f}")
+    print(f"     RxCoord range: {min(rxcoords):.4f} ~ {max(rxcoords):.4f}")
 
     return 0
 

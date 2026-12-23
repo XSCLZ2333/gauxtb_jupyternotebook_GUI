@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
 extract_irc_to_csv.py
-从 Gaussian IRC .out 文件中提取 IRC 能量-反应坐标数据，保存为 CSV 文件。
+Extract IRC energy vs. reaction coordinate data from a Gaussian IRC .out file to CSV.
 
-用法:
+Usage:
     python extract_irc_to_csv.py <irc_out_file> [output_csv]
 
-示例:
+Examples:
     python extract_irc_to_csv.py DA_TS_IRC.out
     python extract_irc_to_csv.py DA_TS_IRC.out irc_data.csv
 """
@@ -18,26 +18,26 @@ from pathlib import Path
 
 def parse_irc_table(out_path: str):
     """
-    从 IRC .out 文件中解析能量和反应坐标表格。
-    定位标记: "Summary of reaction path following"
-    表格列: (index) Energy RxCoord
-    返回: (energies: list[float], rxcoords: list[float])
+    Parse the energy and reaction coordinate table from an IRC .out file.
+    Marker: "Summary of reaction path following"
+    Columns: (index) Energy RxCoord
+    Returns: (energies: list[float], rxcoords: list[float])
     """
     out_p = Path(out_path)
     if not out_p.is_file():
-        print(f"[ERROR] 文件不存在: {out_path}", file=sys.stderr)
+        print(f"[ERROR] File not found: {out_path}", file=sys.stderr)
         return [], []
 
     try:
         content = out_p.read_text(encoding='utf-8', errors='replace')
     except Exception as e:
-        print(f"[ERROR] 读取文件失败: {e}", file=sys.stderr)
+        print(f"[ERROR] Failed to read file: {e}", file=sys.stderr)
         return [], []
 
     marker = "Summary of reaction path following"
     idx = content.find(marker)
     if idx < 0:
-        print(f"[ERROR] 未找到 IRC 表格标记 '{marker}'", file=sys.stderr)
+        print(f"[ERROR] IRC table marker not found: '{marker}'", file=sys.stderr)
         return [], []
 
     tail = content[idx + len(marker):]
@@ -76,13 +76,13 @@ def parse_irc_table(out_path: str):
 
 def extract_to_csv(out_path: str, csv_path: str = ""):
     """
-    将 IRC 数据提取到 CSV 文件。
-    CSV 列: index, energy, rxcoord
+    Extract IRC data to a CSV file.
+    CSV columns: index, energy, rxcoord
     """
     energies, rxcoords = parse_irc_table(out_path)
 
     if not energies:
-        print(f"[ERROR] 未能从 {out_path} 中提取到 IRC 数据", file=sys.stderr)
+        print(f"[ERROR] Failed to extract IRC data from {out_path}", file=sys.stderr)
         return 1
 
     if csv_path:
@@ -99,10 +99,10 @@ def extract_to_csv(out_path: str, csv_path: str = ""):
         for i, (e, r) in enumerate(zip(energies, rxcoords), start=1):
             writer.writerow([i, e, r])
 
-    print(f"[OK] 已提取 {len(energies)} 个 IRC 数据点")
-    print(f"     CSV 文件: {csv_file}")
-    print(f"     能量范围: {min(energies):.6f} ~ {max(energies):.6f}")
-    print(f"     反应坐标: {min(rxcoords):.4f} ~ {max(rxcoords):.4f}")
+    print(f"[OK] Extracted {len(energies)} IRC data points")
+    print(f"     CSV file: {csv_file}")
+    print(f"     Energy range: {min(energies):.6f} ~ {max(energies):.6f}")
+    print(f"     RxCoord range: {min(rxcoords):.4f} ~ {max(rxcoords):.4f}")
 
     return 0
 

@@ -1,13 +1,13 @@
 """
-核心模块全面单元测试：覆盖 Notebook 各功能模块（Cell 0/2/4/6/8/10/12）
-以及独立脚本（tools/、convert_out_to_gjf_ASE_step2.py、修改gjf开头脚本.py）。
+Comprehensive unit tests covering all notebook functional modules (Cells 0/2/4/6/8/10/12)
+and standalone scripts (tools/, convert_out_to_gjf_ASE_step2.py, batch_modify_gjf_header.py).
 """
 import importlib.util
 import json
-import os
 import stat
 import sys
 import tempfile
+import types
 from pathlib import Path
 
 import pytest
@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 NB_PATH = ROOT / "gauxtb_gui.ipynb"
 DA_OUT_DIR = ROOT / "test" / "DA" / "outputs"
 DA_IRC_OUT = DA_OUT_DIR / "DA_TS_IRC.out"
-DA_IRC_CSV = DA_OUT_DIR / "IRC路径能量.csv"
+DA_IRC_CSV = DA_OUT_DIR / "irc_path_energy.csv"
 DA_GJF = DA_OUT_DIR / "DA.gjf"
 
 
@@ -48,19 +48,25 @@ def _import_script(name: str, rel_path: str):
 # ==================== Cell 0 ====================
 
 def test_cell0_rejects_directory_as_gaussian_path():
-    ns0 = _exec_cell(0, stop_marker="# 执行检测，结果写入全局变量供后续 Cell 使用")
+    ns0 = _exec_cell(
+        0,
+        stop_marker="# Run environment check and export global path variables for subsequent cells",
+    )
     with tempfile.TemporaryDirectory() as d:
         assert ns0["resolve_gaussian_path"](d) is None
 
 
 def test_cell0_checks_include_matplotlib_and_numpy():
-    ns0 = _exec_cell(0, stop_marker="# 执行检测，结果写入全局变量供后续 Cell 使用")
+    ns0 = _exec_cell(
+        0,
+        stop_marker="# Run environment check and export global path variables for subsequent cells",
+    )
     info = ns0["collect_environment_info"]()
     assert "matplotlib" in info["checks"]
     assert "numpy" in info["checks"]
 
 
-# ==================== Cell 2: GJF 修改 ====================
+# ==================== Cell 2: GJF Header Editor ====================
 
 def test_cell2_find_title_line_handles_multiline_route_and_numeric_title():
     ns2 = _exec_cell(2)
@@ -112,10 +118,13 @@ def test_cell2_modify_single_gjf_preserves_oldchk_title_and_creates_backup():
         assert (Path(d) / "mol.gjf.bak").is_file()
         updated = gjf.read_text(encoding="utf-8")
         assert "\r" not in updated
-        assert "%mem=16GB\n%nproc=8\n%oldchk=prev.chk\n%chk=mol.chk\n#p b3lyp/def2svp freq\n\n100 200\nLine 2 of title\n\n-1 2\nC 0.0 0.0 0.0" in updated
+        assert (
+            "%mem=16GB\n%nproc=8\n%oldchk=prev.chk\n%chk=mol.chk\n"
+            "#p b3lyp/def2svp freq\n\n100 200\nLine 2 of title\n\n-1 2\nC 0.0 0.0 0.0"
+        ) in updated
 
 
-# ==================== Cell 4: 高斯提交 ====================
+# ==================== Cell 4: Gaussian Submission ====================
 
 def test_cell4_find_g16_rejects_directory():
     ns4 = _exec_cell(4)
@@ -132,15 +141,15 @@ def test_cell4_submit_gaussian_enforces_timeout_and_termination_check():
         gjf = Path(d) / "job.gjf"
         gjf.write_text("#p hf/3-21g\n\ntitle\n\n0 1\nH 0 0 0\n", encoding="utf-8")
 
-        # 1. Timeout must actually interrupt a hanging process
+        # 1. Timeout must interrupt a hanging process
         sleeper = Path(d) / "fake_g16_sleep.sh"
         sleeper.write_text("#!/bin/sh\nsleep 10\n", encoding="utf-8")
         sleeper.chmod(sleeper.stat().st_mode | stat.S_IEXEC)
         ok, msg, _ = ns4["submit_gaussian"](str(gjf), g16_path=str(sleeper), timeout=1)
         assert ok is False
-        assert "超时" in msg
+        assert "timed out" in msg.lower()
 
-        # 2. Exit 0 with Error termination in .out must be treated as failure
+        # 2. Exit code 0 with Error termination in .out must fail
         err_g16 = Path(d) / "fake_g16_err.sh"
         err_g16.write_text(
             "#!/bin/sh\nprintf 'Entering Gaussian System\\nError termination via Lnk1e\\n' > \"$2\"\nexit 0\n",
@@ -151,7 +160,7 @@ def test_cell4_submit_gaussian_enforces_timeout_and_termination_check():
         assert ok is False
         assert "Error termination" in msg
 
-        # 3. Exit 0 with Normal termination succeeds
+        # 3. Exit code 0 with Normal termination succeeds
         ok_g16 = Path(d) / "fake_g16_ok.sh"
         ok_g16.write_text(
             "#!/bin/sh\nprintf 'Entering Gaussian System\\nNormal termination of Gaussian 16\\n' > \"$2\"\nexit 0\n",
@@ -163,13 +172,12 @@ def test_cell4_submit_gaussian_enforces_timeout_and_termination_check():
         assert Path(out_p).is_file()
 
 
-# ==================== Cell 6: 安全清理与输出归类 ====================
+# ==================== Cell 6: Whitelist-Safe Cleanup ====================
 
 def test_cell6_cleanup_whitelist_preserves_unrelated_user_files():
     ns6 = _exec_cell(6)
     with tempfile.TemporaryDirectory() as d:
         wd = Path(d)
-        # 应保留的无关用户文件与工程文件
         keep_files = [
             wd / "DA.gjf",
             wd / "DA.gjf.bak",
@@ -179,7 +187,6 @@ def test_cell6_cleanup_whitelist_preserves_unrelated_user_files():
             wd / "README.md",
             wd / "notes.txt",
         ]
-        # 应清理的 xtb / Gaussian 运行时 scratch 文件
         scratch_files = [
             wd / "xtb_std.out",
             wd / "xtbrestart",
@@ -203,7 +210,7 @@ def test_cell6_cleanup_whitelist_preserves_unrelated_user_files():
             assert not p.exists(), f"Scratch file was not cleaned: {p.name}"
 
 
-# ==================== Cell 8: ASE / IRC TS 提取 ====================
+# ==================== Cell 8: ASE & IRC TS Extraction ====================
 
 def test_cell8_extract_charge_mult_ignores_numeric_title():
     ns8 = _exec_cell(8)
@@ -236,9 +243,7 @@ def test_cell8_parse_irc_summary_prefers_rxcoord_zero_over_energy_crossing():
 
 
 def test_cell8_extract_irc_ts_to_gjf_uses_ts_route_and_custom_method(monkeypatch):
-    """验证 extract_irc_ts_to_gjf 取第 0 帧 TS、注入 opt=(ts,calcfc,noeigen) 并尊重 method/basis 参数"""
-    import types
-
+    """Verify extract_irc_ts_to_gjf picks frame 0 TS, writes opt=(ts,calcfc,noeigen), and honors method/basis"""
     ns2 = _exec_cell(2)
     ns8 = _exec_cell(8, extra_ns={"modify_single_gjf": ns2["modify_single_gjf"]})
 
@@ -285,7 +290,7 @@ def test_cell8_extract_irc_ts_to_gjf_uses_ts_route_and_custom_method(monkeypatch
         assert "\n0 1\n" in text
 
 
-# ==================== Cell 10: IRC 绘图 ====================
+# ==================== Cell 10: IRC Plotting ====================
 
 def test_cell10_parse_and_plot_real_da_irc():
     pytest.importorskip("matplotlib")
@@ -298,37 +303,27 @@ def test_cell10_parse_and_plot_real_da_irc():
     assert "46" in info
 
 
-# ==================== Cell 12: GUI 契约与回归防护 ====================
+# ==================== Cell 12: GUI Regression Contracts ====================
 
 def test_cell12_review_regression_contracts():
     nb = _load_nb()
     src12 = "".join(nb["cells"][12]["source"])
-    # 按钮均已加入界面布局
     assert "[modify_btn, preview3d_btn, submit_btn, organize_btn, convert_btn, status_label]" in src12
-    # tkinter 容错导入
     assert "_HAS_TK" in src12
-    # 无硬编码个人路径默认值
-    assert "计算所需文件" not in src12
-    # 链式任务锁在 on_irc_done finally 中释放
     assert "def _finish_task():" in src12
     assert "chained_irc = True" in src12
-    # IRC TS 3D 预览使用第 0 帧
     assert "frame_index=0" in src12
-    # formchk 联动有效 g16 路径
     assert "resolve_formchk_path(effective_g16_snapshot)" in src12
-    # HTML 转义与带超时下载
     assert "_html.escape(" in src12
     assert "timeout=10" in src12
     assert "urlretrieve" not in src12
-    # 不再重复定义嵌套 _tlog
     assert src12.count("def _tlog(") == 1
-    # 提交的 notebook 不含残留本机输出
     for c in nb["cells"]:
         if c["cell_type"] == "code":
             assert c["outputs"] == []
 
 
-# ==================== 独立脚本 ====================
+# ==================== Standalone Scripts ====================
 
 def test_plot_irc_from_csv_handles_gui_bom_capitalized_csv_and_direction():
     pytest.importorskip("matplotlib")
@@ -361,7 +356,7 @@ def test_convert_step2_parses_charge_mult_and_summary():
 
 
 def test_batch_gjf_header_script_preserves_link1_and_creates_backup():
-    mod = _import_script("batch_gjf", "修改gjf开头脚本.py")
+    mod = _import_script("batch_gjf", "batch_modify_gjf_header.py")
     sample = (
         "%mem=4GB\n"
         "%nproc=2\n"
