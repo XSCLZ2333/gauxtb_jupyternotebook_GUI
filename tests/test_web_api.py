@@ -570,3 +570,105 @@ source.with_suffix(".chk").touch()
     assert (work / "runxtb.py").is_file()
     assert not (work / ".gauxtb_scratch").exists()
     assert not (work / "xtbrestart").exists()
+
+
+def test_static_frontend_assets_and_liquid_glass_contracts(client):
+    from html.parser import HTMLParser
+
+    class FrontendMarkup(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.ids = []
+            self.assets = []
+            self.translation_keys = set()
+
+        def handle_starttag(self, tag, attrs):
+            self.handle_startendtag(tag, attrs)
+
+        def handle_startendtag(self, tag, attrs):
+            attrs = dict(attrs)
+            if "id" in attrs:
+                self.ids.append(attrs["id"])
+            if tag == "script" and "src" in attrs:
+                self.assets.append(attrs["src"])
+            if tag == "link" and attrs.get("rel") == "stylesheet":
+                self.assets.append(attrs["href"])
+            self.translation_keys.update(value for name, value in attrs.items() if name.startswith("data-i18n"))
+
+    response = client.get("/")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    markup = FrontendMarkup()
+    markup.feed(response.text)
+    assert len(markup.ids) == len(set(markup.ids))
+    assert {
+        "mode-switch", "lang-switch", "env-pill", "browse-g16-btn", "working-dir-input",
+        "viewer-3d", "irc-chart-svg", "irc-player", "step-strip", "console-log",
+    } <= set(markup.ids)
+    assert "/static/styles.css" in markup.assets
+    assert "/static/app.js" in markup.assets
+    assert "/vendor/3Dmol-min.js" in markup.assets
+    assert all(asset.startswith(("/static/", "/vendor/")) for asset in markup.assets)
+
+    css = client.get("/static/styles.css")
+    assert css.status_code == 200
+    assert "@supports not (backdrop-filter: blur(1px))" in css.text
+    assert "@media (prefers-reduced-motion: reduce)" in css.text
+
+    translations = _frontend_translations(client)
+    assert markup.translation_keys <= translations["en"].keys()
+    script = client.get("/static/app.js")
+    assert script.status_code == 200
+    assert 'from "./i18n.js"' in script.text
+
+
+def _frontend_translations(client):
+    from re import DOTALL, search
+
+    script = client.get("/static/i18n.js")
+    assert script.status_code == 200
+    # The translation tables are JSON literals so these checks also run without Node.
+    declaration = search(r"export const dictionaries = (\{.*?\});", script.text, flags=DOTALL)
+    assert declaration is not None
+    return json.loads(declaration[1])
+
+
+def test_frontend_i18n_key_parity(client):
+    from re import findall
+
+    translations = _frontend_translations(client)
+    assert set(translations) == {"en", "zh"}
+    assert translations["en"]
+    assert translations["en"].keys() == translations["zh"].keys()
+    for key, english in translations["en"].items():
+        chinese = translations["zh"][key]
+        assert english.strip() and chinese.strip(), key
+        assert sorted(findall(r"\{\w+\}", english)) == sorted(findall(r"\{\w+\}", chinese)), key
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node is optional for the zero-build frontend")
+@pytest.mark.parametrize("filename", ["app.js", "i18n.js"])
+def test_frontend_javascript_syntax(client, filename):
+    import subprocess
+
+    script = client.get(f"/static/{filename}")
+    assert script.status_code == 200
+    result = subprocess.run(
+        ["node", "--input-type=module", "--check"],
+        input=script.text, encoding="utf-8", capture_output=True, check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_frontend_vendored_3dmol_is_served_without_network(client, monkeypatch):
+    def unexpected_download(*args, **kwargs):
+        pytest.fail("The bundled 3Dmol.js must be served without a network request")
+
+    monkeypatch.setattr(server, "urlopen", unexpected_download)
+    bundled = ROOT / "web_app" / "static" / "vendor" / "3Dmol-min.js"
+    assert bundled.is_file() and bundled.stat().st_size > 0
+    response = client.get("/vendor/3Dmol-min.js")
+    assert response.status_code == 200
+    assert "javascript" in response.headers["content-type"]
+    assert response.content == bundled.read_bytes()
+    assert b"createViewer" in response.content

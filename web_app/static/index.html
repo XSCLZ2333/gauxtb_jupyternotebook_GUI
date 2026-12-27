@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#eef4fa">
+  <title>GauXTB Studio</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script defer src="/vendor/3Dmol-min.js"></script>
+  <script type="module" src="/static/app.js"></script>
+</head>
+<body>
+  <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="icon-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
+    <symbol id="icon-route" viewBox="0 0 24 24"><path d="m9 4-3 16M17 4l-3 16M4 9h17M3 15h17"/></symbol>
+    <symbol id="icon-run" viewBox="0 0 24 24"><path d="M5 12h3l2-7 4 14 2-7h3"/><path d="M3 4h18a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z"/></symbol>
+    <symbol id="icon-molecule" viewBox="0 0 24 24"><path d="m10 11-4-4m8 4 4-4m-6 9v2"/><circle cx="4" cy="5" r="2.5"/><circle cx="20" cy="5" r="2.5"/><circle cx="12" cy="13" r="3"/><circle cx="12" cy="21" r="2.5"/></symbol>
+    <symbol id="icon-chart" viewBox="0 0 24 24"><path d="M3 4v16h18M6 16c2.8 0 4.2-9 7-9s3.7 7 8 7"/></symbol>
+    <symbol id="icon-console" viewBox="0 0 24 24"><path d="m6 7 5 5-5 5m8 0h4"/><rect x="2" y="4" width="20" height="16" rx="3"/></symbol>
+    <symbol id="icon-download" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"/></symbol>
+    <symbol id="icon-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="icon-play" viewBox="0 0 24 24"><path d="m8 5 12 7-12 7Z"/></symbol>
+    <symbol id="icon-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+  </svg>
+
+  <header class="topbar glass">
+    <a class="brand" href="/" aria-label="GauXTB Studio">
+      <svg class="brand-mark" viewBox="0 0 36 36" aria-hidden="true">
+        <path d="M8 23 16 10l11 10-8 7Z M16 10l3 17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+        <circle cx="8" cy="23" r="3" fill="currentColor"/><circle cx="16" cy="10" r="3" fill="currentColor"/>
+        <circle cx="27" cy="20" r="3" fill="currentColor"/><circle cx="19" cy="27" r="3.5" fill="white"/>
+      </svg>
+      <strong>gauxtb <span>Studio</span></strong>
+    </a>
+    <div id="mode-switch" class="segments" role="group" data-i18n-aria="mode" aria-label="Workflow mode">
+      <button type="button" data-value="normal" aria-pressed="true" data-i18n="standard">Standard</button>
+      <button type="button" data-value="gauxtb" aria-pressed="false" data-i18n="pipelineMode">gauxtb (TS → IRC)</button>
+    </div>
+    <div class="top-actions">
+      <div class="environment">
+        <button id="env-pill" type="button" aria-expanded="false" aria-controls="env-popover">
+          <span id="env-dot" class="status-dot"></span>
+          <span data-i18n="environment">Environment</span>
+          <svg class="icon chevron" aria-hidden="true"><use href="#icon-chevron"/></svg>
+        </button>
+        <section id="env-popover" class="glass popover" aria-labelledby="env-heading" hidden>
+          <h2 id="env-heading" data-i18n="environment">Environment</h2>
+          <dl id="env-checks" class="env-checks"></dl>
+          <p id="env-python-note" class="field-note" hidden></p>
+          <label for="g16-path-input" data-i18n="g16Executable">Gaussian executable</label>
+          <div class="field-row">
+            <input id="g16-path-input" type="text" placeholder="Path to g16 or g16.exe" data-i18n-placeholder="g16Placeholder" spellcheck="false">
+            <button type="button" id="browse-g16-btn" data-i18n="browseG16">Browse g16</button>
+          </div>
+          <div class="actions">
+            <button type="button" id="env-save-btn" class="primary" data-i18n="saveDetect">Save &amp; Re-detect</button>
+            <button type="button" id="env-reset-btn" data-i18n="resetDetect">Reset to Auto-Detect</button>
+          </div>
+        </section>
+      </div>
+      <div id="lang-switch" class="segments language" role="group" data-i18n-aria="language" aria-label="Language">
+        <button type="button" data-value="en" lang="en" aria-pressed="true">EN</button>
+        <button type="button" data-value="zh" lang="zh-CN" aria-pressed="false">中文</button>
+      </div>
+    </div>
+  </header>
+
+  <aside id="setup-banner" class="glass setup" hidden>
+    <span class="status-dot" data-status="warning"></span>
+    <p data-i18n="g16Setup">Gaussian is unavailable. Choose a g16 executable to run calculations.</p>
+    <button type="button" id="setup-browse-btn" data-i18n="browseG16">Browse g16</button>
+  </aside>
+
+  <main class="workbench">
+    <div class="workflow">
+      <section class="glass card" aria-labelledby="workspace-heading">
+        <h2 id="workspace-heading"><svg class="icon section-icon" aria-hidden="true"><use href="#icon-folder"/></svg><span data-i18n="workspace">Target Workspace &amp; Input</span></h2>
+        <div class="field">
+          <label for="working-dir-input" data-i18n="workingDir">Target working directory</label>
+          <div class="field-row">
+            <input id="working-dir-input" type="text" data-i18n-placeholder="workingPlaceholder" placeholder="Enter a workspace path" spellcheck="false">
+            <button type="button" id="browse-work-btn" data-i18n="browse">Browse</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="gjf-select" data-i18n="gaussianInput">Gaussian input (.gjf)</label>
+          <div class="field-row file-row">
+            <select id="gjf-select"><option value="" data-i18n="selectGjf">Select a .gjf file</option><option value=":manual" data-i18n="manualPath">Enter path…</option></select>
+            <button type="button" id="browse-gjf-btn" data-i18n="browse">Browse</button>
+            <button type="button" id="preview-gjf-btn" class="accent" data-i18n="preview3d" disabled>Preview 3D</button>
+          </div>
+          <input id="gjf-path-input" type="text" aria-label="Gaussian input path" data-i18n-aria="gjfPath" placeholder="Enter a .gjf file path" data-i18n-placeholder="gjfPlaceholder" spellcheck="false" hidden>
+        </div>
+        <div class="field">
+          <label for="out-select" data-i18n="gaussianOutput">Gaussian output (.out)</label>
+          <div class="field-row file-row">
+            <select id="out-select"><option value="" data-i18n="selectOut">Select an .out file</option><option value=":manual" data-i18n="manualPath">Enter path…</option></select>
+            <button type="button" id="browse-out-btn" data-i18n="browse">Browse</button>
+            <button type="button" id="load-irc-btn" class="accent" data-i18n="loadIrc" disabled>Load IRC</button>
+          </div>
+          <input id="out-path-input" type="text" aria-label="Gaussian output path" data-i18n-aria="outPath" placeholder="Enter an .out file path" data-i18n-placeholder="outPlaceholder" spellcheck="false" hidden>
+          <div class="file-actions">
+            <button type="button" id="preview-out-btn" class="quiet" data-i18n="previewLast" disabled>Preview last geometry</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="output-dir-input" data-i18n="outputDir">Output directory</label>
+          <div class="field-row">
+            <input id="output-dir-input" type="text" data-i18n-placeholder="outputPlaceholder" placeholder="Automatic · workspace/outputs" spellcheck="false">
+            <button type="button" id="browse-output-btn" data-i18n="browse">Browse</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="glass card" aria-labelledby="route-heading">
+        <h2 id="route-heading"><svg class="icon section-icon" aria-hidden="true"><use href="#icon-route"/></svg><span data-i18n="routeResources">Route &amp; Resources</span></h2>
+        <div class="resources">
+          <div class="field"><label for="mem-input">%mem</label><input id="mem-input" placeholder="30GB" spellcheck="false"></div>
+          <div class="field"><label for="nproc-input">%nproc</label><input id="nproc-input" placeholder="20" inputmode="numeric" spellcheck="false"></div>
+          <div class="field"><label for="chk-input">%chk</label><input id="chk-input" placeholder="molecule.chk" spellcheck="false"></div>
+        </div>
+        <div class="field">
+          <label for="route-input" data-i18n="routeLine">Gaussian route</label>
+          <textarea id="route-input" rows="3" placeholder="#p B3LYP/def2SVP opt freq" spellcheck="false"></textarea>
+        </div>
+        <div class="actions">
+          <button type="button" id="read-route-btn" data-i18n="readRoute" disabled>Read Route</button>
+          <button type="button" id="save-gjf-btn" class="accent" data-i18n="saveGjf" disabled>Save GJF</button>
+          <span id="backup-badge" class="badge" data-i18n="backupSaved" hidden>Backup saved</span>
+        </div>
+      </section>
+
+      <section class="glass card" aria-labelledby="execution-heading">
+        <h2 id="execution-heading"><svg class="icon section-icon" aria-hidden="true"><use href="#icon-run"/></svg><span data-i18n="execution">Execution &amp; Pipeline</span></h2>
+        <ol id="pipeline" class="pipeline" data-i18n-aria="pipelineProgress" aria-label="Pipeline progress" hidden>
+          <li data-stage="ts"><span></span><strong data-i18n="tsStage">TS</strong></li>
+          <li data-stage="irc"><span></span><strong data-i18n="ircStage">IRC</strong></li>
+          <li data-stage="organize"><span></span><strong data-i18n="organizeStage">Organize</strong></li>
+          <li data-stage="dft_ts"><span></span><strong data-i18n="dftStage">DFT TS</strong></li>
+        </ol>
+        <div class="actions">
+          <button type="button" id="submit-btn" class="primary" disabled><svg class="icon" aria-hidden="true"><use href="#icon-play"/></svg><span data-i18n="submit">Submit Job</span></button>
+          <button type="button" id="stop-btn" class="danger" disabled><svg class="icon" aria-hidden="true"><use href="#icon-stop"/></svg><span data-i18n="stop">Stop</span></button>
+          <span id="job-status" class="job-status" role="status"></span>
+        </div>
+        <div class="actions secondary-actions">
+          <button type="button" id="organize-btn" data-i18n="organizeFiles" disabled>Organize Files</button>
+          <button type="button" id="convert-btn" data-i18n="convertOut" disabled>out → gjf</button>
+        </div>
+      </section>
+    </div>
+
+    <div class="analysis-column">
+      <section class="glass card molecule-card" aria-labelledby="molecule-heading">
+        <div class="card-heading">
+          <h2 id="molecule-heading"><svg class="icon section-icon" aria-hidden="true"><use href="#icon-molecule"/></svg><span data-i18n="moleculeViewer">3D Molecular Viewer</span></h2>
+          <label class="toggle"><input type="checkbox" id="live-follow" role="switch" checked><span data-i18n="liveFollow">Live Follow</span></label>
+        </div>
+        <div class="toolbar">
+          <div id="style-switch" class="segments" role="group" data-i18n-aria="moleculeStyle" aria-label="Molecule style">
+            <button type="button" data-value="ball" aria-pressed="true" data-i18n="ballStick">Ball &amp; Stick</button>
+            <button type="button" data-value="stick" aria-pressed="false" data-i18n="stick">Stick</button>
+            <button type="button" data-value="spacefill" aria-pressed="false" data-i18n="spacefill">Spacefill</button>
+          </div>
+          <div id="background-switch" class="segments" role="group" data-i18n-aria="canvasBackground" aria-label="Canvas background">
+            <button type="button" data-value="white" aria-pressed="true" data-i18n="white">White</button>
+            <button type="button" data-value="dark" aria-pressed="false" data-i18n="dark">Dark</button>
+          </div>
+          <button type="button" id="reset-view-btn" data-i18n="resetView" disabled>Reset View</button>
+        </div>
+        <div id="molecule-stage" class="molecule-stage">
+          <div id="viewer-3d" role="img" data-i18n-aria="moleculeViewer" aria-label="3D Molecular Viewer"></div>
+          <div id="viewer-empty" class="stage-empty">
+            <svg class="empty-molecule" viewBox="0 0 120 72" aria-hidden="true">
+              <path d="M34 19h25l14 17-14 17H34L21 36Zm39 17h17l12-14M34 53l-8 10M34 19l-8-10" fill="none" stroke="currentColor" stroke-width="1.6"/>
+              <circle cx="59" cy="19" r="5"/><circle cx="73" cy="36" r="5.5"/><circle cx="59" cy="53" r="4"/>
+              <circle cx="34" cy="53" r="4"/><circle cx="21" cy="36" r="5"/><circle cx="34" cy="19" r="4"/>
+              <circle cx="26" cy="9" r="3.5"/><circle cx="26" cy="63" r="3.5"/><circle cx="102" cy="22" r="5" class="oxygen"/>
+            </svg>
+            <p id="viewer-message" data-i18n="viewerEmpty">Preview a molecule or load an IRC output.</p>
+          </div>
+          <div id="irc-player" class="glass player" role="group" aria-label="IRC trajectory player" data-i18n-aria="ircPlayer" hidden>
+            <div class="player-controls">
+              <button type="button" id="prev-frame-btn" data-i18n="previous">Prev</button>
+              <button type="button" id="play-btn" class="accent" aria-pressed="false" data-i18n="play">Play</button>
+              <button type="button" id="next-frame-btn" data-i18n="next">Next</button>
+              <select id="play-speed" aria-label="Playback speed" data-i18n-aria="playSpeed">
+                <option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option>
+              </select>
+              <button type="button" id="export-xyz-btn" class="quiet player-export"><svg class="icon" aria-hidden="true"><use href="#icon-download"/></svg><span data-i18n="exportXyz">Export .xyz (VMD)</span></button>
+            </div>
+            <div class="scrubber-track">
+              <input id="frame-scrubber" type="range" min="0" max="0" value="0" step="1" aria-label="IRC frame" data-i18n-aria="ircFrame">
+              <span id="ts-tick" aria-hidden="true"></span>
+            </div>
+            <output id="frame-readout" for="frame-scrubber"></output>
+          </div>
+        </div>
+      </section>
+
+      <section class="glass card chart-card" aria-labelledby="chart-heading">
+        <div class="card-heading">
+          <h2 id="chart-heading"><svg class="icon section-icon" aria-hidden="true"><use href="#icon-chart"/></svg><span data-i18n="ircProfile">IRC Energy Profile</span></h2>
+          <div id="unit-switch" class="segments" role="group" data-i18n-aria="energyUnit" aria-label="Energy unit">
+            <button type="button" data-value="kcal" aria-pressed="true">kcal/mol</button>
+            <button type="button" data-value="ha" aria-pressed="false" data-i18n="hartree">Hartree</button>
+          </div>
+        </div>
+        <div id="chart-stage" class="chart-stage">
+          <svg id="irc-chart-svg" xmlns="http://www.w3.org/2000/svg" role="group" aria-labelledby="chart-heading"></svg>
+          <div id="chart-empty" class="chart-empty"><p data-i18n="chartEmpty">Load an IRC output to explore the energy profile.</p></div>
+          <div id="chart-tooltip" class="chart-tooltip" role="tooltip" hidden></div>
+        </div>
+        <div class="actions chart-footer">
+          <p id="irc-summary" class="field-note"></p>
+          <button type="button" id="export-png-btn" disabled><svg class="icon" aria-hidden="true"><use href="#icon-download"/></svg><span data-i18n="exportPng">Export PNG (300 DPI)</span></button>
+          <button type="button" id="export-csv-btn" data-i18n="exportCsv" disabled>Export CSV</button>
+        </div>
+      </section>
+
+      <section class="glass card console-card" aria-labelledby="console-heading">
+        <div class="card-heading">
+          <h2 id="console-heading"><svg class="icon section-icon" aria-hidden="true"><use href="#icon-console"/></svg><span data-i18n="console">Live Calculation Console</span></h2>
+          <div class="console-actions">
+            <label class="toggle"><input type="checkbox" id="auto-scroll" role="switch" checked><span data-i18n="autoScroll">Auto-scroll</span></label>
+            <button type="button" id="clear-console-btn" data-i18n="clear">Clear</button>
+          </div>
+        </div>
+        <div id="step-strip">
+          <div class="step-values"><strong id="step-label" data-i18n="awaitingStep">Awaiting steps</strong><span id="step-energy"></span></div>
+          <div class="criteria" id="convergence">
+            <span class="criterion" data-criterion="max_force"><span data-i18n="maxForce">Max F</span><b>—</b></span>
+            <span class="criterion" data-criterion="rms_force"><span data-i18n="rmsForce">RMS F</span><b>—</b></span>
+            <span class="criterion" data-criterion="max_disp"><span data-i18n="maxDisp">Max D</span><b>—</b></span>
+            <span class="criterion" data-criterion="rms_disp"><span data-i18n="rmsDisp">RMS D</span><b>—</b></span>
+          </div>
+        </div>
+        <div id="console-log" role="log" aria-labelledby="console-heading" tabindex="0"></div>
+      </section>
+    </div>
+  </main>
+  <div id="toast" class="glass toast" role="status" hidden></div>
+</body>
+</html>
