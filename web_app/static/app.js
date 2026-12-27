@@ -22,8 +22,13 @@ const criteria = document.querySelectorAll("[data-criterion]");
 const manual = ":manual";
 const missing = "—";
 const svgNS = "http://www.w3.org/2000/svg";
+const ROUTE_GAUXTB = "#p opt(nomicro,calcall,ts,noeigen) external='python runxtb.py'";
+const NPROC_GAUXTB = "1";
+const workbench = document.querySelector(".workbench");
 
 let mode = "normal";
+let activePage = "setup";
+let savedNormalHeader = { route: "", nproc: "" };
 let unit = "kcal";
 let moleculeStyle = "ball";
 let background = "white";
@@ -165,6 +170,8 @@ function syncControls() {
   setDisabled("load-irc-btn", !out);
   setDisabled("submit-btn", !jobReady || !gjf || !work || writing || reading);
   setDisabled("stop-btn", !job.running || stopping);
+  setDisabled("monitor-stop-btn", !job.running || stopping);
+  byId("monitor-stop-btn").hidden = !job.running;
   setDisabled("organize-btn", !work || !(out || gjf) || writing);
   setDisabled("convert-btn", !out || writing);
   setDisabled("reset-view-btn", !displayedXyz || Boolean(viewerProblem));
@@ -299,12 +306,23 @@ function browseFile(kind) {
 function clearHeader() {
   headerVersion++;
   changedHeader.clear();
+  savedNormalHeader = { route: "", nproc: "" };
   for (const input of Object.values(header)) input.value = "";
+  if (mode === "gauxtb") {
+    header.route.value = ROUTE_GAUXTB;
+    header.nproc.value = NPROC_GAUXTB;
+    changedHeader.add("route");
+    changedHeader.add("nproc");
+  }
   byId("backup-badge").hidden = true;
 }
 
 function headerFields() {
   const values = Object.fromEntries([...changedHeader].map(key => [key, header[key].value.trim()]));
+  if (mode === "gauxtb") {
+    values.route = ROUTE_GAUXTB;
+    values.nproc = NPROC_GAUXTB;
+  }
   if (values.route !== undefined && !values.route.startsWith("#")) throw new LocalError("routeInvalid");
   if (values.nproc && !/^\d*[1-9]\d*$/.test(values.nproc)) throw new LocalError("nprocInvalid");
   return values;
@@ -317,6 +335,13 @@ async function readHeader() {
   if (version !== headerVersion || path !== selectedPath("gjf")) return;
   changedHeader.clear();
   for (const [key, input] of Object.entries(header)) input.value = result[key] ?? "";
+  savedNormalHeader = { route: result.route ?? "", nproc: result.nproc ?? "" };
+  if (mode === "gauxtb") {
+    header.route.value = ROUTE_GAUXTB;
+    header.nproc.value = NPROC_GAUXTB;
+    changedHeader.add("route");
+    changedHeader.add("nproc");
+  }
   byId("backup-badge").hidden = true;
   showNotice("routeRead", { values: { charge: result.charge ?? missing, mult: result.mult ?? missing } });
 }
@@ -464,9 +489,65 @@ function addLog(message, level = "info") {
   if (byId("auto-scroll").checked) log.scrollTop = log.scrollHeight;
 }
 
+function setPage(page) {
+  activePage = page === "monitor" ? "monitor" : "setup";
+  workbench.dataset.page = activePage;
+  byId("page-setup").hidden = activePage !== "setup";
+  byId("page-monitor").hidden = activePage !== "monitor";
+  const group = byId("page-switch");
+  for (const button of group.querySelectorAll("button")) {
+    const selected = button.dataset.value === activePage;
+    button.setAttribute("aria-pressed", String(selected));
+    button.setAttribute("aria-selected", String(selected));
+  }
+  measureSegment(group);
+  if (activePage === "monitor") {
+    requestAnimationFrame(() => {
+      document.querySelectorAll("#page-monitor .segments").forEach(measureSegment);
+      if (viewer) {
+        viewer.resize();
+        viewer.render();
+      }
+      if (mode === "gauxtb") drawChart();
+    });
+  }
+}
+
 function setMode(value) {
-  mode = value;
-  setSegment(byId("mode-switch"), value);
+  const isGauxtb = value === "gauxtb";
+  mode = isGauxtb ? "gauxtb" : "normal";
+  workbench.dataset.mode = mode;
+  setSegment(byId("mode-switch"), mode);
+  byId("irc-chart-card").hidden = !isGauxtb;
+  byId("load-irc-btn").hidden = !isGauxtb;
+  byId("gauxtb-lock-note").hidden = !isGauxtb;
+  if (isGauxtb) {
+    if (header.route.value.trim() && header.route.value.trim() !== ROUTE_GAUXTB) {
+      savedNormalHeader.route = header.route.value;
+    }
+    if (header.nproc.value.trim() && header.nproc.value.trim() !== NPROC_GAUXTB) {
+      savedNormalHeader.nproc = header.nproc.value;
+    }
+    header.route.value = ROUTE_GAUXTB;
+    header.nproc.value = NPROC_GAUXTB;
+    header.route.disabled = true;
+    header.nproc.disabled = true;
+    changedHeader.add("route");
+    changedHeader.add("nproc");
+    if (activePage === "monitor") requestAnimationFrame(() => drawChart());
+  } else {
+    header.route.disabled = false;
+    header.nproc.disabled = false;
+    if (header.route.value === ROUTE_GAUXTB) {
+      header.route.value = savedNormalHeader.route;
+      changedHeader.delete("route");
+    }
+    if (header.nproc.value === NPROC_GAUXTB) {
+      header.nproc.value = savedNormalHeader.nproc;
+      changedHeader.delete("nproc");
+    }
+    if (trajectory) clearTrajectory();
+  }
   renderJob();
 }
 
@@ -480,9 +561,15 @@ function renderJob() {
     else stage.removeAttribute("aria-current");
   }
   const state = job.running ? "running" : (job.stages[job.stage] || "idle");
-  const label = byId("job-status");
-  label.dataset.state = state;
-  setText(label, stopping && job.running ? "stopping" : state);
+  const statusKey = stopping && job.running ? "stopping" : state;
+  for (const id of ["job-status", "monitor-job-status"]) {
+    const label = byId(id);
+    label.dataset.state = state;
+    setText(label, statusKey);
+  }
+  const dot = byId("monitor-tab-dot");
+  dot.hidden = state === "idle";
+  dot.dataset.status = state === "running" ? "warning" : (state === "completed" ? "ready" : "");
   syncControls();
 }
 
@@ -559,6 +646,7 @@ async function restoreJob({ reportFailure = true } = {}) {
     if (snapshot.running) {
       jobWorkspace ||= workspace;
       setMode(snapshot.mode);
+      setPage("monitor");
       renderLiveStructure(snapshot.latest_structure);
       connectStream();
     } else if (previous.running && snapshot.job_id === previous.job_id) {
@@ -653,6 +741,7 @@ async function submitJob() {
   const stage = mode === "gauxtb" ? "ts" : "normal";
   applyJob({ running: true, job_id: result.job_id, mode, stage, stages: { [stage]: result.status } });
   addLog(t("submitted"));
+  setPage("monitor");
   connectStream();
 }
 
@@ -727,6 +816,7 @@ async function previewMolecule(kind) {
   if (version !== viewVersion || path !== selectedPath(kind)) return;
   takeViewerControl();
   clearTrajectory();
+  setPage("monitor");
   showMolecule(result.xyz, true);
 }
 
@@ -745,6 +835,7 @@ async function loadTrajectory() {
     const result = await api("/api/irc/load", { params: { path } });
     if (version !== viewVersion || path !== selectedPath("out")) return;
     takeViewerControl();
+    setPage("monitor");
     openTrajectory(result, path);
   } catch (error) {
     if (error.message.startsWith("IRC Summary table missing")) throw new LocalError("ircMissing");
@@ -1131,11 +1222,13 @@ bindAction("organize-btn", "organizeFailed", organizeFiles);
 bindAction("convert-btn", "convertFailed", convertOutput);
 bindAction("submit-btn", "submitFailed", submitJob);
 bindAction("stop-btn", "stopFailed", stopJob);
+bindAction("monitor-stop-btn", "stopFailed", stopJob);
 for (const format of ["png", "csv", "xyz"]) {
   bindAction(`export-${format}-btn`, "exportFailed", () => exportTrajectory(format));
 }
 
 bindSegment("mode-switch", setMode);
+bindSegment("page-switch", setPage);
 bindSegment("lang-switch", changeLanguage);
 bindSegment("style-switch", value => {
   moleculeStyle = value;
@@ -1237,6 +1330,8 @@ async function restorePreferences() {
   }
 }
 
+setMode("normal");
+setPage("setup");
 changeLanguage();
 void restorePreferences();
 void restoreJob();

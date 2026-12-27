@@ -71,8 +71,22 @@
     <button type="button" id="setup-browse-btn" data-i18n="browseG16">Browse g16</button>
   </aside>
 
-  <main class="workbench">
-    <div class="workflow">
+  <nav class="page-nav" data-i18n-aria="workspacePages" aria-label="Workspace pages">
+    <div id="page-switch" class="segments page-tabs" role="tablist" data-i18n-aria="workspacePages" aria-label="Workspace pages">
+      <button type="button" role="tab" id="tab-setup" data-value="setup" aria-selected="true" aria-pressed="true" aria-controls="page-setup">
+        <svg class="icon" aria-hidden="true"><use href="#icon-route"/></svg>
+        <span data-i18n="pageSetup">Setup &amp; Parameters</span>
+      </button>
+      <button type="button" role="tab" id="tab-monitor" data-value="monitor" aria-selected="false" aria-pressed="false" aria-controls="page-monitor">
+        <svg class="icon" aria-hidden="true"><use href="#icon-molecule"/></svg>
+        <span data-i18n="pageMonitor">3D &amp; Live Monitor</span>
+        <span id="monitor-tab-dot" class="status-dot" hidden></span>
+      </button>
+    </div>
+  </nav>
+
+  <main class="workbench" data-mode="normal" data-page="setup">
+    <div id="page-setup" class="page-panel workflow" role="tabpanel" aria-labelledby="tab-setup">
       <section class="glass card" aria-labelledby="workspace-heading">
         <h2 id="workspace-heading"><svg class="icon section-icon" aria-hidden="true"><use href="#icon-folder"/></svg><span data-i18n="workspace">Target Workspace &amp; Input</span></h2>
         <div class="field">
@@ -112,8 +126,10 @@
         </div>
       </section>
 
+      <div class="setup-side">
       <section class="glass card" aria-labelledby="route-heading">
         <h2 id="route-heading"><svg class="icon section-icon" aria-hidden="true"><use href="#icon-route"/></svg><span data-i18n="routeResources">Route &amp; Resources</span></h2>
+        <p id="gauxtb-lock-note" class="lock-banner" data-i18n="gauxtbLocked" hidden>gauxtb mode locks %nproc=1 and the TS + runxtb.py route, automatically written to .gjf before submission.</p>
         <div class="resources">
           <div class="field"><label for="mem-input">%mem</label><input id="mem-input" placeholder="30GB" spellcheck="false"></div>
           <div class="field"><label for="nproc-input">%nproc</label><input id="nproc-input" placeholder="20" inputmode="numeric" spellcheck="false"></div>
@@ -148,9 +164,11 @@
           <button type="button" id="convert-btn" data-i18n="convertOut" disabled>out → gjf</button>
         </div>
       </section>
+      </div>
     </div>
 
-    <div class="analysis-column">
+    <div id="page-monitor" class="page-panel analysis-column" role="tabpanel" aria-labelledby="tab-monitor" hidden>
+      <div class="monitor-visuals">
       <section class="glass card molecule-card" aria-labelledby="molecule-heading">
         <div class="card-heading">
           <h2 id="molecule-heading"><svg class="icon section-icon" aria-hidden="true"><use href="#icon-molecule"/></svg><span data-i18n="moleculeViewer">3D Molecular Viewer</span></h2>
@@ -198,7 +216,7 @@
         </div>
       </section>
 
-      <section class="glass card chart-card" aria-labelledby="chart-heading">
+      <section id="irc-chart-card" class="glass card chart-card" aria-labelledby="chart-heading" hidden>
         <div class="card-heading">
           <h2 id="chart-heading"><svg class="icon section-icon" aria-hidden="true"><use href="#icon-chart"/></svg><span data-i18n="ircProfile">IRC Energy Profile</span></h2>
           <div id="unit-switch" class="segments" role="group" data-i18n-aria="energyUnit" aria-label="Energy unit">
@@ -217,11 +235,14 @@
           <button type="button" id="export-csv-btn" data-i18n="exportCsv" disabled>Export CSV</button>
         </div>
       </section>
+      </div>
 
       <section class="glass card console-card" aria-labelledby="console-heading">
         <div class="card-heading">
           <h2 id="console-heading"><svg class="icon section-icon" aria-hidden="true"><use href="#icon-console"/></svg><span data-i18n="console">Live Calculation Console</span></h2>
           <div class="console-actions">
+            <span id="monitor-job-status" class="job-status" role="status"></span>
+            <button type="button" id="monitor-stop-btn" class="danger" hidden disabled><svg class="icon" aria-hidden="true"><use href="#icon-stop"/></svg><span data-i18n="stop">Stop</span></button>
             <label class="toggle"><input type="checkbox" id="auto-scroll" role="switch" checked><span data-i18n="autoScroll">Auto-scroll</span></label>
             <button type="button" id="clear-console-btn" data-i18n="clear">Clear</button>
           </div>

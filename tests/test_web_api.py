@@ -570,6 +570,11 @@ source.with_suffix(".chk").touch()
     assert (work / "runxtb.py").is_file()
     assert not (work / ".gauxtb_scratch").exists()
     assert not (work / "xtbrestart").exists()
+    # gauxtb mode must automatically rewrite the input GJF header to nproc=1 + external runxtb.py
+    rewritten = gjf.read_text(encoding="utf-8")
+    assert "%nproc=1" in rewritten
+    assert "#p opt(nomicro,calcall,ts,noeigen) external='python runxtb.py'" in rewritten
+    assert (work / "DA_TS.gjf.bak").is_file()
 
 
 def test_static_frontend_assets_and_liquid_glass_contracts(client):
@@ -602,7 +607,8 @@ def test_static_frontend_assets_and_liquid_glass_contracts(client):
     markup.feed(response.text)
     assert len(markup.ids) == len(set(markup.ids))
     assert {
-        "mode-switch", "lang-switch", "env-pill", "browse-g16-btn", "working-dir-input",
+        "mode-switch", "page-switch", "page-setup", "page-monitor", "irc-chart-card", "gauxtb-lock-note",
+        "lang-switch", "env-pill", "browse-g16-btn", "working-dir-input",
         "viewer-3d", "irc-chart-svg", "irc-player", "step-strip", "console-log",
     } <= set(markup.ids)
     assert "/static/styles.css" in markup.assets
@@ -672,3 +678,43 @@ def test_frontend_vendored_3dmol_is_served_without_network(client, monkeypatch):
     assert "javascript" in response.headers["content-type"]
     assert response.content == bundled.read_bytes()
     assert b"createViewer" in response.content
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX fake Gaussian executable")
+def test_gauxtb_submit_auto_rewrites_gjf_header_without_manual_save(client, tmp_path):
+    import time
+
+    work = tmp_path / "work"
+    work.mkdir()
+    gjf = work / "react.gjf"
+    gjf.write_text(
+        "%mem=16GB\n%nproc=20\n%chk=react.chk\n#p b3lyp/def2svp opt freq\n\nNormal DFT\n\n0 1\nH 0.0 0.0 0.0\n",
+        encoding="utf-8",
+    )
+    original_text = gjf.read_text(encoding="utf-8")
+    assert "external='python runxtb.py'" not in original_text
+
+    # Fake g16 exits with error after recording the gjf content it received
+    seen_file = work / "seen_gjf.txt"
+    fake = _write_executable(tmp_path / "fake_g16", f"""\
+import shutil, sys
+from pathlib import Path
+shutil.copyfile(sys.argv[1], {str(seen_file)!r})
+Path(sys.argv[2]).write_text("Entering Gaussian System\\nError termination\\n", encoding="utf-8")
+sys.exit(1)
+""")
+    resp = client.post("/api/jobs/submit", json={
+        "mode": "gauxtb", "working_dir": str(work), "gjf_path": str(gjf),
+        "g16_override": str(fake),
+    })
+    assert resp.status_code == 200
+    for _ in range(50):
+        if not client.get("/api/jobs/status").json()["running"]:
+            break
+        time.sleep(0.05)
+
+    assert seen_file.is_file()
+    rewritten = seen_file.read_text(encoding="utf-8")
+    assert "%nproc=1" in rewritten
+    assert "#p opt(nomicro,calcall,ts,noeigen) external='python runxtb.py'" in rewritten
+    assert (work / "react.gjf.bak").is_file()

@@ -33,6 +33,8 @@ _STATIC_DIR = Path(__file__).resolve().parent / "static"
 _VENDOR_NAME = "3Dmol-min.js"
 _VENDOR_URL = "https://3Dmol.org/build/3Dmol-min.js"
 _GAUXTB_STAGES = ("ts", "irc", "organize", "dft_ts")
+_GAUXTB_ROUTE = "#p opt(nomicro,calcall,ts,noeigen) external='python runxtb.py'"
+_GAUXTB_NPROC = "1"
 _HEARTBEAT_SECONDS = 10
 
 
@@ -371,10 +373,15 @@ class JobManager:
                 raise HTTPException(400, "g16 was not found. Select a valid executable in Environment.")
 
             current = gjf.read_gjf_header(str(path))
-            has_update = any(
-                getattr(request, field) is not None for field in ("mem", "nproc", "chk", "route")
-            )
-            update = _header_values(request, current) if has_update else None
+            if request.mode == "gauxtb":
+                update = _header_values(request, current)
+                update["route_line"] = _GAUXTB_ROUTE
+                update["nproc"] = _GAUXTB_NPROC
+            else:
+                has_update = any(
+                    getattr(request, field) is not None for field in ("mem", "nproc", "chk", "route")
+                )
+                update = _header_values(request, current) if has_update else None
             chk_name = update["chk_name"] if update else current["chk"]
             checkpoint = _checkpoint_path(work, chk_name, path.stem)
             if not checkpoint.is_relative_to(work):
