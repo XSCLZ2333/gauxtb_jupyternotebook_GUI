@@ -718,3 +718,117 @@ sys.exit(1)
     assert "%nproc=1" in rewritten
     assert "#p opt(nomicro,calcall,ts,noeigen) external='python runxtb.py'" in rewritten
     assert (work / "react.gjf.bak").is_file()
+    assert (work / "runxtb.py").is_file()
+
+
+def test_gauxtb_edit_header_locks_route_and_generates_runxtb(client, tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    gjf = work / "react.gjf"
+    gjf.write_text(
+        "%mem=16GB\n%nproc=20\n%chk=react.chk\n#p b3lyp/def2svp opt freq\n\nNormal DFT\n\n0 1\nH 0.0 0.0 0.0\n",
+        encoding="utf-8",
+    )
+    resp = client.post("/api/gjf/edit", json={
+        "gjf_path": str(gjf), "mode": "gauxtb", "mem": "24GB", "nproc": "12",
+        "route": "#p b3lyp/6-31g", "backup": True,
+    })
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["ok"] is True
+    assert Path(data["runxtb_path"]) == work / "runxtb.py"
+    assert (work / "runxtb.py").is_file()
+    content = gjf.read_text(encoding="utf-8")
+    assert "%mem=24GB" in content
+    assert "%nproc=1" in content
+    assert "#p opt(nomicro,calcall,ts,noeigen) external='python runxtb.py'" in content
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX fake Gaussian executable")
+def test_gauxtb_pipeline_ts_rename_unified_archive_and_dft_nproc(client, tmp_path, monkeypatch):
+    import time
+
+    work = tmp_path / "work"
+    work.mkdir()
+    archive = tmp_path / "archives"
+    gjf = work / "DA.gjf"
+    gjf.write_text(
+        "%mem=16GB\n%nproc=16\n%chk=DA.chk\n#p b3lyp/def2svp opt\n\nDiels-Alder\n\n0 1\nH 0.0 0.0 0.0\n",
+        encoding="utf-8",
+    )
+
+    recorded_calls = {}
+
+    def fake_out_to_gjf(out_path, output_dir="", original_gjf="", mem="30GB", nproc="20", **_kwargs):
+        recorded_calls["irc"] = {"out_path": out_path, "output_dir": output_dir, "mem": mem, "nproc": nproc}
+        target = Path(output_dir) / f"{Path(out_path).stem}_IRC.gjf"
+        target.write_text(
+            f"%mem={mem}\n%nproc={nproc}\n%chk={target.stem}.chk\n"
+            "#p IRC(maxpoint=25,lqa,calcall) external='python runxtb.py'\n\nIRC\n\n0 1\nH 0 0 0\n",
+            encoding="utf-8",
+        )
+        return True, f"[OK] Converted -> {target.name}", str(target)
+
+    def fake_extract_irc_ts(irc_out_path, output_dir="", original_gjf="", mem="30GB", nproc="20", **_kwargs):
+        recorded_calls["dft_ts"] = {"irc_out_path": irc_out_path, "output_dir": output_dir, "mem": mem, "nproc": nproc}
+        target = Path(output_dir) / f"{Path(irc_out_path).stem}_TS.gjf"
+        target.write_text(
+            f"%mem={mem}\n%nproc={nproc}\n%chk={target.stem}.chk\n"
+            "#p b3lyp def2svp opt=(ts,calcfc,noeigen) freq em=gd3bj scf=xqc\n\nDFT TS\n\n0 1\nH 0 0 0\n",
+            encoding="utf-8",
+        )
+        return True, f"[OK] Extracted -> {target.name}", str(target)
+
+    monkeypatch.setattr(server.ase_tools, "out_to_gjf", fake_out_to_gjf)
+    monkeypatch.setattr(server.ase_tools, "extract_irc_ts_to_gjf", fake_extract_irc_ts)
+
+    fake = _write_executable(tmp_path / "g16", f"""\
+import shutil, sys
+from pathlib import Path
+
+source = Path(sys.argv[1])
+assert (Path.cwd() / "runxtb.py").is_file(), "runxtb.py missing!"
+output = {str(DA_IRC_OUT)!r} if source.stem.endswith("_IRC") else {str(DA_TS_OUT)!r}
+shutil.copyfile(output, sys.argv[2])
+Path("xtbrestart").touch()
+source.with_suffix(".chk").write_text("chk", encoding="utf-8")
+""")
+
+    resp = client.post("/api/jobs/submit", json={
+        "mode": "gauxtb", "working_dir": str(work), "gjf_path": str(gjf),
+        "output_dir": str(archive), "g16_override": str(fake),
+    })
+    assert resp.status_code == 200
+    for _ in range(100):
+        status = client.get("/api/jobs/status").json()
+        if not status["running"]:
+            break
+        time.sleep(0.05)
+
+    assert status["last_error"] == ""
+    assert status["stages"] == {"ts": "completed", "irc": "completed", "organize": "completed", "dft_ts": "completed"}
+
+    # TS output renamed DA.out -> DA_TS.out before IRC conversion
+    assert Path(recorded_calls["irc"]["out_path"]).name == "DA_TS.out"
+    assert recorded_calls["irc"]["nproc"] == "1"
+    # DFT TS extraction keeps original non-1 nproc (16) instead of locked 1
+    assert recorded_calls["dft_ts"]["nproc"] == "16"
+
+    # Everything archived together under <archive>/DA/
+    bundle = archive / "DA"
+    assert (bundle / "DA.gjf").is_file()
+    assert (bundle / "DA_TS.out").is_file()
+    assert (bundle / "DA_TS_IRC.gjf").is_file()
+    assert (bundle / "DA_TS_IRC.out").is_file()
+    assert (bundle / "DA_TS_IRC_TS.gjf").is_file()
+    assert (bundle / "DA_TS_IRC_irc_curve.png").is_file()
+    assert (bundle / "irc_path_energy.csv").is_file()
+    assert (bundle / "DA.chk").is_file()
+    assert (bundle / "DA_TS_IRC.chk").is_file()
+    assert Path(status["out_path"]) == bundle / "DA_TS.out"
+    assert Path(status["irc_out_path"]) == bundle / "DA_TS_IRC.out"
+    assert Path(status["dft_ts_gjf"]) == bundle / "DA_TS_IRC_TS.gjf"
+    assert (work / "DA.gjf").is_file()
+    assert (work / "runxtb.py").is_file()
+    assert not (work / "xtbrestart").exists()
+    assert not (work / ".gauxtb_scratch").exists()

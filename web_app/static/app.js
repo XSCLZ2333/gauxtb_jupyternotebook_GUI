@@ -349,7 +349,7 @@ async function readHeader() {
 async function saveHeader() {
   const path = selectedPath("gjf");
   const version = headerVersion;
-  const result = await api("/api/gjf/edit", { body: { gjf_path: path, ...headerFields(), backup: true } });
+  const result = await api("/api/gjf/edit", { body: { gjf_path: path, mode, ...headerFields(), backup: true } });
   if (!result.ok) throw new Error(result.message);
   if (version === headerVersion && path === selectedPath("gjf")) {
     changedHeader.clear();
@@ -357,6 +357,7 @@ async function saveHeader() {
     badge.hidden = !result.backup_path;
     badge.title = result.backup_path;
   }
+  if (result.runxtb_path) appendLog("info", `Ensured runxtb.py -> ${result.runxtb_path}`);
   showNotice("routeSaved");
 }
 

@@ -62,6 +62,7 @@ class HeaderFields(BaseModel):
 
 class EditRequest(GJFRequest, HeaderFields):
     backup: bool = True
+    mode: Literal["normal", "gauxtb"] = "normal"
 
 
 class SubmitRequest(GJFRequest, HeaderFields):
@@ -289,6 +290,7 @@ class _Job:
     executable: str
     checkpoint: Path
     header_update: dict | None
+    dft_nproc: str = "20"
 
 
 class _EventStream(StreamingResponse):
@@ -373,6 +375,7 @@ class JobManager:
                 raise HTTPException(400, "g16 was not found. Select a valid executable in Environment.")
 
             current = gjf.read_gjf_header(str(path))
+            dft_nproc = current["nproc"] if current["nproc"] and current["nproc"] != "1" else "20"
             if request.mode == "gauxtb":
                 update = _header_values(request, current)
                 update["route_line"] = _GAUXTB_ROUTE
@@ -386,14 +389,18 @@ class JobManager:
             checkpoint = _checkpoint_path(work, chk_name, path.stem)
             if not checkpoint.is_relative_to(work):
                 raise HTTPException(400, "The Gaussian checkpoint must be inside the working directory.")
-            if request.mode == "gauxtb" and checkpoint == _checkpoint_path(work, "", f"{path.stem}_IRC"):
+            ts_stem = path.stem if path.stem.endswith("_TS") else f"{path.stem}_TS"
+            if request.mode == "gauxtb" and checkpoint in {
+                _checkpoint_path(work, "", f"{path.stem}_IRC"),
+                _checkpoint_path(work, "", f"{ts_stem}_IRC"),
+            }:
                 raise HTTPException(400, "The selected checkpoint would be overwritten by the IRC stage.")
 
             prefs.save_prefs(last_working_dir=str(work))
             modes = _GAUXTB_STAGES if request.mode == "gauxtb" else ("normal",)
             job_id = uuid4().hex
             cancel = threading.Event()
-            job = _Job(request.mode, work, path, archive, executable, checkpoint, update)
+            job = _Job(request.mode, work, path, archive, executable, checkpoint, update, dft_nproc)
             worker = threading.Thread(
                 target=self._run, args=(job_id, job, cancel), name="gauxtb-job", daemon=True,
             )
@@ -476,9 +483,19 @@ class JobManager:
                 log(message)
             if gauxtb:
                 _check_cancel(cancel)
-                files.ensure_runxtb(str(job.work))
+                runxtb = files.ensure_runxtb(str(job.work))
+                log(f"Ensured Gaussian external helper: {runxtb}")
             ts_out = self._run_gaussian(job, job.input_path, job_id, cancel)
             if gauxtb:
+                if not ts_out.stem.endswith("_TS"):
+                    renamed = ts_out.with_stem(f"{ts_out.stem}_TS")
+                    if renamed.is_symlink():
+                        raise ValueError(f"TS output destination is a symbolic link: {renamed}")
+                    shutil.move(str(ts_out), str(renamed))
+                    log(f"Renamed TS output: {ts_out.name} -> {renamed.name}")
+                    ts_out = renamed
+                    with self._lock:
+                        self._state["out_path"] = str(ts_out)
                 self._run_pipeline(job_id, job, cancel, ts_out, log)
             elif job.archive is not None and job.archive != job.work:
                 _check_cancel(cancel)
@@ -506,48 +523,116 @@ class JobManager:
         self._start_stage("irc")
         original = str(job.input_path)
         header = gjf.read_gjf_header(original)
-        resources = {"mem": header["mem"] or "30GB", "nproc": header["nproc"] or "20"}
+        mem = header["mem"] or "30GB"
         irc_target = job.work / f"{ts_out.stem}_IRC.gjf"
         if irc_target.is_symlink():
             raise ValueError(f"IRC input destination is a symbolic link: {irc_target}")
         ok, message, irc_input = ase_tools.out_to_gjf(
-            str(ts_out), output_dir=str(job.work), original_gjf=original, **resources,
+            str(ts_out), output_dir=str(job.work), original_gjf=original, mem=mem, nproc=_GAUXTB_NPROC,
         )
         if not ok:
             raise RuntimeError(message)
         log(message)
         irc_input = Path(irc_input)
+        runxtb = files.ensure_runxtb(str(job.work))
+        log(f"Verified external helper for IRC: {runxtb}")
         irc_out = job.work / f"{irc_input.stem}.out"
         with self._lock:
             self._state["irc_out_path"] = str(irc_out)
         irc_out = self._run_gaussian(job, irc_input, job_id, cancel)
 
         self._start_stage("organize")
-        for key, output, checkpoint in (
-            ("out_path", ts_out, job.checkpoint), ("irc_out_path", irc_out, None),
+        base = job.input_path.stem
+        archive_root = job.archive or (job.work / "outputs")
+        archive_dir = archive_root / base
+        archive_dir.mkdir(parents=True, exist_ok=True)
+
+        # Format TS & IRC checkpoints before archiving.
+        for checkpoint, stem in (
+            (job.checkpoint, job.input_path.stem),
+            (job.work / f"{irc_out.stem}.chk", irc_out.stem),
         ):
-            result, error = _organize_outputs(
-                job.work, job.archive, output.stem, job.executable, cancel, log, checkpoint,
+            _check_cancel(cancel)
+            _run_formchk(
+                job.executable, job.work, checkpoint, job.work / f"{stem}.fchk", cancel, log,
             )
-            archived = next(
-                (Path(path) for path in result["moved"] if Path(path).suffix == output.suffix),
-                output,
-            )
-            with self._lock:
-                self._state[key] = str(archived)
-            if error:
-                raise RuntimeError(error)
-            if key == "irc_out_path":
-                irc_out = archived
+
+        # Export IRC PNG curve and CSV energy table directly into the unified archive folder.
+        trajectory = None
+        try:
+            _check_cancel(cancel)
+            png_bytes, plot_info = irc.plot_irc_curve(str(irc_out), title=f"IRC: {base}")
+            if png_bytes:
+                png_file = archive_dir / f"{irc_out.stem}_irc_curve.png"
+                png_file.write_bytes(png_bytes)
+                log(f"Saved IRC curve PNG: {png_file.name}")
+            else:
+                log(f"[WARN] {plot_info}")
+        except Exception as exc:
+            log(f"[WARN] Could not save IRC PNG: {exc}")
+
+        try:
+            _check_cancel(cancel)
+            trajectory = irc.extract_irc_trajectory(str(irc_out))
+            csv_file = archive_dir / "irc_path_energy.csv"
+            csv_file.write_bytes(irc.export_irc_csv(trajectory["frames"]))
+            log(f"Saved IRC energy CSV: {csv_file.name}")
+        except Exception as exc:
+            log(f"[WARN] Could not export IRC CSV: {exc}")
+
+        # Preserve original .gjf in workspace and archive a copy.
+        _check_cancel(cancel)
+        gjf_copy = archive_dir / job.input_path.name
+        if job.input_path.resolve() != gjf_copy.resolve():
+            shutil.copy2(job.input_path, gjf_copy)
+            log(f"[COPY] {job.input_path.name} -> {gjf_copy}")
+
+        # Move TS and IRC outputs, generated IRC .gjf, and checkpoints into the same archive folder.
+        archived_ts_out = ts_out
+        archived_irc_out = irc_out
+        move_candidates: list[Path] = []
+        seen_resolved: set[Path] = set()
+        for stem in dict.fromkeys((base, ts_out.stem, irc_out.stem)):
+            for path in files.collect_output_files(str(job.work), stem):
+                resolved = path.resolve()
+                if resolved not in seen_resolved:
+                    seen_resolved.add(resolved)
+                    move_candidates.append(path)
+        for extra in (irc_input, job.checkpoint):
+            if extra.is_file():
+                resolved = extra.resolve()
+                if resolved not in seen_resolved:
+                    seen_resolved.add(resolved)
+                    move_candidates.append(extra)
+
+        ts_resolved = ts_out.resolve()
+        irc_resolved = irc_out.resolve()
+        for src in move_candidates:
+            _check_cancel(cancel)
+            src_resolved = src.resolve()
+            if src.parent.resolve() == archive_dir.resolve():
+                continue
+            moved_path = _move_to_directory(src, archive_dir)
+            log(f"[MOVE] {src.name} -> {moved_path}")
+            if src_resolved == ts_resolved:
+                archived_ts_out = moved_path
+            elif src_resolved == irc_resolved:
+                archived_irc_out = moved_path
+
+        irc_out = archived_irc_out
+        with self._lock:
+            self._state["out_path"] = str(archived_ts_out)
+            self._state["irc_out_path"] = str(irc_out)
+
         cleaned = _cleanup_workspace(job.work, cancel)
         log(f"Cleaned {cleaned} workspace scratch entries.")
 
         self._start_stage("dft_ts")
-        dft_target = irc_out.with_name(f"{irc_out.stem}_TS.gjf")
+        dft_target = archive_dir / f"{irc_out.stem}_TS.gjf"
         if dft_target.is_symlink():
             raise ValueError(f"DFT TS input destination is a symbolic link: {dft_target}")
         ok, message, dft_input = ase_tools.extract_irc_ts_to_gjf(
-            str(irc_out), original_gjf=original, **resources,
+            str(irc_out), output_dir=str(archive_dir), original_gjf=original, mem=mem, nproc=job.dft_nproc,
         )
         if not ok:
             raise RuntimeError(message)
@@ -555,7 +640,8 @@ class JobManager:
         with self._lock:
             self._state["dft_ts_gjf"] = dft_input
         _check_cancel(cancel)
-        trajectory = irc.extract_irc_trajectory(str(irc_out))
+        if trajectory is None:
+            trajectory = irc.extract_irc_trajectory(str(irc_out))
         _check_cancel(cancel)
         self._publish(job_id, "irc", path=str(irc_out), **trajectory)
 
@@ -769,9 +855,14 @@ def create_app() -> FastAPI:
     def edit_header(request: EditRequest):
         path = _existing_file(request.gjf_path, ".gjf")
         values = _header_values(request, gjf.read_gjf_header(str(path)))
+        runxtb_path = ""
+        if request.mode == "gauxtb":
+            values["route_line"] = _GAUXTB_ROUTE
+            values["nproc"] = _GAUXTB_NPROC
+            runxtb_path = str(files.ensure_runxtb(str(path.parent)))
         ok, message, _ = gjf.modify_single_gjf(str(path), backup=request.backup, **values)
         backup_path = str(path.with_suffix(".gjf.bak")) if ok and request.backup else ""
-        return {"ok": ok, "message": message, "backup_path": backup_path}
+        return {"ok": ok, "message": message, "backup_path": backup_path, "runxtb_path": runxtb_path}
 
     @application.post("/api/jobs/submit")
     def submit_job(request: SubmitRequest):
