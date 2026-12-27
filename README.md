@@ -2,6 +2,7 @@
 
 A **Jupyter Notebook + ipywidgets** graphical user interface wrapping **gauxtb** (a Gaussian-xtb interface) for fast, low-cost molecular structure pre-optimization, transition-state (TS) search, and automated Intrinsic Reaction Coordinate (IRC) verification. It can be deployed as a standalone web application via **Voila**.
 
+[中文用户请点击这里](https://github.com/XSCLZ2333/gauxtb_jupyternotebook_GUI/tree/%E4%B8%AD%E6%96%87%E7%89%88)
 ---
 
 ## Upstream Projects
