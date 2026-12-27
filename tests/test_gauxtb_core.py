@@ -340,6 +340,41 @@ def test_tail_watcher_drains_unterminated_last_line_on_stop(tmp_path):
     ]
 
 
+def test_tail_watcher_respects_quiet_window_and_skips_idle_opens(tmp_path, monkeypatch):
+    from gauxtb_core import runner
+
+    path = tmp_path / "live.out"
+    path.write_bytes(b"Point Number: 1 Path Number: 1\n")
+    opens = 0
+    real_open = runner._open_shared_read
+
+    def counting_open(target):
+        nonlocal opens
+        opens += 1
+        return real_open(target)
+
+    monkeypatch.setattr(runner, "_open_shared_read", counting_open)
+    events = []
+    watcher = OutTailWatcher(path, events.append, poll_interval=0.05, quiet_window=0.2)
+
+    # Freshly written file must NOT be opened during the quiet window.
+    watcher._drain()
+    assert opens == 0
+    assert events == []
+    assert watcher._deferred_poll is True
+
+    # Once the quiet window passes, it opens once and parses the point.
+    time.sleep(0.25)
+    watcher._drain()
+    assert opens == 1
+    assert events == [{"type": "step", "kind": "irc", "path": 1, "point": 1}]
+
+    # Subsequent idle ticks must NOT open the file again.
+    watcher._drain()
+    watcher._drain()
+    assert opens == 1
+
+
 def _write_executable(path, script):
     path.write_text(script, encoding="utf-8")
     path.chmod(0o755)

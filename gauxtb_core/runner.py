@@ -22,6 +22,49 @@ _CONVERGENCE = re.compile(
 )
 _CRITERIA = ["max_force", "rms_force", "max_disp", "rms_disp"]
 
+if os.name == "nt":
+    import ctypes
+    from ctypes import wintypes
+    import msvcrt
+
+    _KERNEL32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _WIN_CREATE_FILE = _KERNEL32.CreateFileW
+    _WIN_CREATE_FILE.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+        wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+    ]
+    _WIN_CREATE_FILE.restype = wintypes.HANDLE
+    _WIN_CLOSE_HANDLE = _KERNEL32.CloseHandle
+    _WIN_CLOSE_HANDLE.argtypes = [wintypes.HANDLE]
+    _WIN_CLOSE_HANDLE.restype = wintypes.BOOL
+    _WIN_INVALID_HANDLE = ctypes.c_void_p(-1).value
+    _WIN_GENERIC_READ = 0x80000000
+    _WIN_FILE_SHARE_ALL = 0x00000001 | 0x00000002 | 0x00000004  # READ | WRITE | DELETE
+    _WIN_OPEN_EXISTING = 3
+    _WIN_FILE_ATTRIBUTE_NORMAL = 0x00000080
+
+
+def _open_shared_read(path: Path):
+    """Open a file for reading with full sharing flags on Windows so G16W links are never blocked."""
+    if os.name != "nt":
+        return path.open("rb")
+    handle = _WIN_CREATE_FILE(
+        str(path), _WIN_GENERIC_READ, _WIN_FILE_SHARE_ALL, None,
+        _WIN_OPEN_EXISTING, _WIN_FILE_ATTRIBUTE_NORMAL, None,
+    )
+    if handle == _WIN_INVALID_HANDLE:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+    except Exception:
+        _WIN_CLOSE_HANDLE(handle)
+        raise
+    try:
+        return os.fdopen(fd, "rb")
+    except Exception:
+        os.close(fd)
+        raise
+
 
 def find_g16(g16_path: str | None = None, gaussian_path: str = "") -> str | None:
     """Prefer the caller's selected executable over configuration and PATH."""
@@ -138,10 +181,18 @@ def _notify(callback, value) -> None:
 class OutTailWatcher:
     """Read only appended bytes, buffering a partial line until it is complete."""
 
-    def __init__(self, out_path: Path, event_callback, poll_interval: float = 1.0):
+    def __init__(
+        self,
+        out_path: Path,
+        event_callback,
+        poll_interval: float = 1.0,
+        quiet_window: float | None = None,
+    ):
         self._path = Path(out_path)
         self._callback = event_callback
         self._poll_interval = max(0.01, poll_interval)
+        # Windows G16W closes/reopens .out between links; wait for writes to settle before reading.
+        self._quiet_window = (0.6 if os.name == "nt" else 0.0) if quiet_window is None else max(0.0, quiet_window)
         self._stop = threading.Event()
         self._thread = None
         self._parser = OutProgressParser()
@@ -152,11 +203,14 @@ class OutTailWatcher:
         self._partial = b""
         self._pending_structure = None
         self._structure_time = -float("inf")
+        self._deferred_poll = False
+        self._seen_change_sig = None
+        self._seen_change_at = 0.0
 
     def _skip_existing_output(self) -> None:
         """Start a new submission without replaying a previous run's output."""
         try:
-            with self._path.open("rb") as stream:
+            with _open_shared_read(self._path) as stream:
                 stat = os.fstat(stream.fileno())
                 self._offset = stat.st_size
                 self._identity = (stat.st_dev, stat.st_ino)
@@ -180,7 +234,11 @@ class OutTailWatcher:
     def _run(self) -> None:
         while not self._stop.is_set():
             self._drain()
-            self._stop.wait(self._poll_interval)
+            wait_for = (
+                min(self._poll_interval, max(0.05, self._quiet_window))
+                if self._deferred_poll else self._poll_interval
+            )
+            self._stop.wait(wait_for)
         self._drain(final=True)
 
     def _publish_structure(self) -> None:
@@ -190,29 +248,55 @@ class OutTailWatcher:
             self._structure_time = time.monotonic()
 
     def _drain(self, final: bool = False) -> None:
+        self._deferred_poll = False
+        appended = b""
         try:
-            with self._path.open("rb") as stream:
-                stat = os.fstat(stream.fileno())
-                identity = (stat.st_dev, stat.st_ino)
-                stream.seek(max(0, self._offset - len(self._anchor)))
-                previous = stream.read(len(self._anchor))
-                if self._identity is not None and (
-                    identity != self._identity
-                    or stat.st_size < self._offset
-                    or previous != self._anchor
-                    or (stat.st_size == self._offset and stat.st_mtime_ns != self._mtime)
-                ):
-                    self._offset = 0
-                    self._anchor = self._partial = b""
-                    self._parser = OutProgressParser()
-                    self._pending_structure = None
-                    self._structure_time = -float("inf")
-                self._identity = identity
-                self._mtime = stat.st_mtime_ns
-                stream.seek(self._offset)
-                appended = stream.read(stat.st_size - self._offset)
-                self._offset += len(appended)
-                self._anchor = (self._anchor + appended)[-64:]
+            # Query metadata first so idle ticks never open a file handle.
+            pre_stat = self._path.stat()
+            pre_identity = (pre_stat.st_dev, pre_stat.st_ino)
+            unchanged = (
+                self._identity is not None
+                and pre_identity == self._identity
+                and pre_stat.st_size == self._offset
+                and pre_stat.st_mtime_ns == self._mtime
+            )
+            should_read = final or not unchanged
+            if should_read and not final and self._quiet_window > 0:
+                now_wall = time.time()
+                now_mono = time.monotonic()
+                sig = (pre_identity, pre_stat.st_size, pre_stat.st_mtime_ns)
+                if sig != self._seen_change_sig:
+                    self._seen_change_sig = sig
+                    self._seen_change_at = now_mono
+                age = now_wall - pre_stat.st_mtime
+                quiet_elapsed = (now_mono - self._seen_change_at) if age < -1.0 else age
+                if quiet_elapsed < self._quiet_window:
+                    self._deferred_poll = True
+                    should_read = False
+
+            if should_read:
+                with _open_shared_read(self._path) as stream:
+                    stat = os.fstat(stream.fileno())
+                    identity = (stat.st_dev, stat.st_ino)
+                    stream.seek(max(0, self._offset - len(self._anchor)))
+                    previous = stream.read(len(self._anchor))
+                    if self._identity is not None and (
+                        identity != self._identity
+                        or stat.st_size < self._offset
+                        or previous != self._anchor
+                        or (stat.st_size == self._offset and stat.st_mtime_ns != self._mtime)
+                    ):
+                        self._offset = 0
+                        self._anchor = self._partial = b""
+                        self._parser = OutProgressParser()
+                        self._pending_structure = None
+                        self._structure_time = -float("inf")
+                    self._identity = identity
+                    self._mtime = stat.st_mtime_ns
+                    stream.seek(self._offset)
+                    appended = stream.read(stat.st_size - self._offset)
+                    self._offset += len(appended)
+                    self._anchor = (self._anchor + appended)[-64:]
         except OSError:
             appended = b""
 
