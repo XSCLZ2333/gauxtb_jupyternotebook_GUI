@@ -30,12 +30,12 @@ pip install git+https://github.com/978142355/gauxtb.git
 echo ""
 echo "[4/4] Running self-check..."
 xtb --version
-python -c "import gauxtb, ase, ipywidgets, voila, matplotlib, numpy; print('[OK] gauxtb / ase / ipywidgets / voila / matplotlib / numpy imported successfully')"
+python -c "import gauxtb, ase, ipywidgets, voila, matplotlib, numpy, fastapi, uvicorn; print('[OK] gauxtb / ase / ipywidgets / voila / matplotlib / numpy / fastapi / uvicorn imported successfully')"
 
 echo ""
 echo "============================================"
 echo "Installation completed!"
 echo "Next steps:"
-echo "  1. If g16 is not in PATH, set GAUSSIAN_PATH at the top of Cell 0 in gauxtb_gui.ipynb"
-echo "  2. Launch the GUI: double-click voila_run.bat on Windows, or run ./voila_run.sh on Linux/macOS"
+echo "  1. If g16 is outside PATH, set its path in Studio Environment or in Cell 0 for the notebook"
+echo "  2. Run ./web_run.sh for Liquid Glass Web Studio or ./voila_run.sh for Voila"
 echo "============================================"

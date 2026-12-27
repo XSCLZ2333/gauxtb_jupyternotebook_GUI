@@ -9,3 +9,7 @@ voila>=0.5
 
 # Note: install gauxtb separately:
 #   pip install git+https://github.com/978142355/gauxtb.git
+
+# Liquid Glass Web Studio
+fastapi>=0.115
+uvicorn>=0.30

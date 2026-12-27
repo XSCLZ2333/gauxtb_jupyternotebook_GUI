@@ -32,15 +32,15 @@ echo.
 echo [4/4] Running self-check...
 xtb --version
 if errorlevel 1 goto :fail
-python -c "import gauxtb, ase, ipywidgets, voila, matplotlib, numpy; print('[OK] gauxtb / ase / ipywidgets / voila / matplotlib / numpy imported successfully')"
+python -c "import gauxtb, ase, ipywidgets, voila, matplotlib, numpy, fastapi, uvicorn; print('[OK] gauxtb / ase / ipywidgets / voila / matplotlib / numpy / fastapi / uvicorn imported successfully')"
 if errorlevel 1 goto :fail
 
 echo.
 echo ============================================
 echo  Installation completed!
 echo  Next steps:
-echo   1. If g16 is not in PATH, set GAUSSIAN_PATH at the top of Cell 0 in gauxtb_gui.ipynb
-echo   2. Double-click voila_run.bat (or run it from Anaconda Prompt) to launch the GUI
+echo   1. If g16 is outside PATH, set its path in Studio Environment or in Cell 0 for the notebook
+echo   2. Double-click web_run.bat for Liquid Glass Web Studio or voila_run.bat for Voila
 echo ============================================
 pause
 goto :eof

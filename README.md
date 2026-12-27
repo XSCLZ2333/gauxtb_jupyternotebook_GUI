@@ -1,6 +1,6 @@
 # gauxtb Jupyter Notebook GUI
 
-A **Jupyter Notebook + ipywidgets** graphical user interface wrapping **gauxtb** (a Gaussian-xtb interface) for fast, low-cost molecular structure pre-optimization, transition-state (TS) search, and automated Intrinsic Reaction Coordinate (IRC) verification. It can be deployed as a standalone web application via **Voila**.
+Liquid Glass Web Studio and the **Jupyter Notebook + ipywidgets** GUI wrap **gauxtb** (a Gaussian-xtb interface) for molecular structure pre-optimization, transition-state (TS) search, and Intrinsic Reaction Coordinate (IRC) verification. The notebook also runs as a standalone **Voila** application.
 
 [中文用户请点击这里](https://github.com/XSCLZ2333/gauxtb_jupyternotebook_GUI/tree/%E4%B8%AD%E6%96%87%E7%89%88)
 ---
@@ -18,7 +18,9 @@ This repository provides a GUI wrapper around the following open-source projects
 
 ## Features
 
-The GUI integrates 6 core modules:
+Liquid Glass Web Studio pairs an interactive IRC energy plot with **3D trajectory playback**. During a Gaussian run, the Studio reads the growing `.out` file to show progress in real time. On Windows, the runner sets `GAUSS_SCRDIR` to a scratch directory inside the job's working directory. Use **EN / 中文** in the toolbar to switch the interface language.
+
+The notebook provides six modules:
 
 | Module | Description |
 | --- | --- |
@@ -50,7 +52,7 @@ pip install git+https://github.com/978142355/gauxtb.git
 
 ## Quick Start (5 Minutes on a New Machine)
 
-> Run the steps below inside **Anaconda Prompt** (Windows) or an activated conda shell so that Voila, `xtb`, and the Python interpreter called externally by Gaussian all point to the same virtual environment.
+> Run the steps below inside **Anaconda Prompt** (Windows) or an activated conda shell so that Liquid Glass Web Studio, Voila, `xtb`, and the Python interpreter called externally by Gaussian all point to the same virtual environment.
 
 1. Install [Anaconda / Miniconda](https://www.anaconda.com/download).
 2. Create and activate the virtual environment:
@@ -65,11 +67,8 @@ conda activate gauxtb_env
 - Windows: `install_env.bat`
 - Linux / macOS / WSL: `bash install_env.sh`
 
-4. Configure the Gaussian path: if `g16` is already in your system `PATH`, skip this step. Otherwise, open `gauxtb_gui.ipynb` in Jupyter and edit `GAUSSIAN_PATH = ""` at the top of **Cell 0** with the full executable path (e.g., `D:/G16W/g16.exe` or `/opt/g16/g16`).
-5. Launch the GUI:
-
-- Windows: double-click `voila_run.bat` (auto-detects conda and activates `gauxtb_env`), or run it from Anaconda Prompt.
-- Linux / macOS: `./voila_run.sh`
+4. Launch **Liquid Glass Web Studio**. On Windows, double-click `web_run.bat` or run it from Anaconda Prompt. On Linux, macOS, or WSL, run `./web_run.sh`. The launcher opens `http://127.0.0.1:8868` in your browser.
+5. If Gaussian is outside your system `PATH`, open **Environment**, enter the full path to the Gaussian executable, and select **Save & Re-detect**. For the notebook or Voila, set `GAUSSIAN_PATH` at the top of **Cell 0** instead.
 
 > Tip: In Voila mode, source cells are hidden. If `g16` is not in `PATH`, either edit Cell 0 in Jupyter beforehand or enter a **session-only override path** inside the collapsible **Environment Info** panel after launch.
 
@@ -85,7 +84,17 @@ pip install git+https://github.com/978142355/gauxtb.git
 
 ## Usage
 
-### Method 1: Jupyter Notebook
+### Method 1: Liquid Glass Web Studio (Recommended)
+
+Run `web_run.bat` on Windows or `./web_run.sh` on Linux, macOS, or WSL. To start the same local server manually from the activated environment, run:
+
+```bash
+python -m web_app.server --port 8868 --open
+```
+
+Select **Standard** for a single calculation or **gauxtb (TS → IRC)** for the workflow. Open a Gaussian IRC output to play the trajectory alongside its energy profile.
+
+### Method 2: Jupyter Notebook
 
 ```bash
 jupyter notebook gauxtb_gui.ipynb
@@ -95,7 +104,7 @@ Run the cells of each module in order in your browser.
 
 > First-time setup: if `g16` is not in your system `PATH`, set `GAUSSIAN_PATH` at the top of **Cell 0** (see Quick Start).
 
-### Method 2: Voila Standalone Web App
+### Method 3: Voila Standalone Web App
 
 ```bash
 voila gauxtb_gui.ipynb --strip_sources=True
@@ -111,6 +120,10 @@ Or use the one-click launchers:
 ```
 gauxtb_jupyternotebook_GUI/
 ├── gauxtb_gui.ipynb                 # Main GUI notebook (configure GAUSSIAN_PATH in Cell 0)
+├── gauxtb_core/                     # Shared Gaussian, GJF, ASE, and IRC functions
+├── web_app/                         # Local FastAPI server and Studio frontend
+├── web_run.bat                      # Windows Studio launcher
+├── web_run.sh                       # Linux/macOS Studio launcher
 ├── runxtb.py                        # Gaussian external entry script
 ├── batch_modify_gjf_header.py       # Standalone recursive batch GJF header modifier
 ├── convert_out_to_gjf_ASE_step2.py  # Standalone ASE converter (IRC .out -> TS .gjf)
