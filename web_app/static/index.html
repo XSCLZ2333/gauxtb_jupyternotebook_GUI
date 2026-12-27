@@ -126,8 +126,7 @@
         </div>
       </section>
 
-      <div class="setup-side">
-      <section class="glass card" aria-labelledby="route-heading">
+      <section class="glass card route-card" aria-labelledby="route-heading">
         <h2 id="route-heading"><svg class="icon section-icon" aria-hidden="true"><use href="#icon-route"/></svg><span data-i18n="routeResources">Route &amp; Resources</span></h2>
         <p id="gauxtb-lock-note" class="lock-banner" data-i18n="gauxtbLocked" hidden>gauxtb mode locks %nproc=1 and the TS + runxtb.py route, automatically written to .gjf before submission.</p>
         <div class="resources">
@@ -135,9 +134,9 @@
           <div class="field"><label for="nproc-input">%nproc</label><input id="nproc-input" placeholder="20" inputmode="numeric" spellcheck="false"></div>
           <div class="field"><label for="chk-input">%chk</label><input id="chk-input" placeholder="molecule.chk" spellcheck="false"></div>
         </div>
-        <div class="field">
+        <div class="field route-field">
           <label for="route-input" data-i18n="routeLine">Gaussian route</label>
-          <textarea id="route-input" rows="3" placeholder="#p B3LYP/def2SVP opt freq" spellcheck="false"></textarea>
+          <textarea id="route-input" rows="4" placeholder="#p B3LYP/def2SVP opt freq" spellcheck="false"></textarea>
         </div>
         <div class="actions">
           <button type="button" id="read-route-btn" data-i18n="readRoute" disabled>Read Route</button>
@@ -146,25 +145,28 @@
         </div>
       </section>
 
-      <section class="glass card" aria-labelledby="execution-heading">
-        <h2 id="execution-heading"><svg class="icon section-icon" aria-hidden="true"><use href="#icon-run"/></svg><span data-i18n="execution">Execution &amp; Pipeline</span></h2>
-        <ol id="pipeline" class="pipeline" data-i18n-aria="pipelineProgress" aria-label="Pipeline progress" hidden>
-          <li data-stage="ts"><span></span><strong data-i18n="tsStage">TS</strong></li>
-          <li data-stage="irc"><span></span><strong data-i18n="ircStage">IRC</strong></li>
-          <li data-stage="organize"><span></span><strong data-i18n="organizeStage">Organize</strong></li>
-          <li data-stage="dft_ts"><span></span><strong data-i18n="dftStage">DFT TS</strong></li>
-        </ol>
-        <div class="actions">
-          <button type="button" id="submit-btn" class="primary" disabled><svg class="icon" aria-hidden="true"><use href="#icon-play"/></svg><span data-i18n="submit">Submit Job</span></button>
-          <button type="button" id="stop-btn" class="danger" disabled><svg class="icon" aria-hidden="true"><use href="#icon-stop"/></svg><span data-i18n="stop">Stop</span></button>
-          <span id="job-status" class="job-status" role="status"></span>
+      <section class="glass card execution-card" aria-labelledby="execution-heading">
+        <div class="execution-head">
+          <h2 id="execution-heading"><svg class="icon section-icon" aria-hidden="true"><use href="#icon-run"/></svg><span data-i18n="execution">Execution &amp; Pipeline</span></h2>
+          <ol id="pipeline" class="pipeline" data-i18n-aria="pipelineProgress" aria-label="Pipeline progress" hidden>
+            <li data-stage="ts"><span></span><strong data-i18n="tsStage">TS</strong></li>
+            <li data-stage="irc"><span></span><strong data-i18n="ircStage">IRC</strong></li>
+            <li data-stage="organize"><span></span><strong data-i18n="organizeStage">Organize</strong></li>
+            <li data-stage="dft_ts"><span></span><strong data-i18n="dftStage">DFT TS</strong></li>
+          </ol>
         </div>
-        <div class="actions secondary-actions">
-          <button type="button" id="organize-btn" data-i18n="organizeFiles" disabled>Organize Files</button>
-          <button type="button" id="convert-btn" data-i18n="convertOut" disabled>out → gjf</button>
+        <div class="execution-bar">
+          <div class="actions">
+            <button type="button" id="submit-btn" class="primary" disabled><svg class="icon" aria-hidden="true"><use href="#icon-play"/></svg><span data-i18n="submit">Submit Job</span></button>
+            <button type="button" id="stop-btn" class="danger" disabled><svg class="icon" aria-hidden="true"><use href="#icon-stop"/></svg><span data-i18n="stop">Stop</span></button>
+            <span id="job-status" class="job-status" role="status"></span>
+          </div>
+          <div class="actions secondary-actions">
+            <button type="button" id="organize-btn" data-i18n="organizeFiles" disabled>Organize Files</button>
+            <button type="button" id="convert-btn" data-i18n="convertOut" disabled>out → gjf</button>
+          </div>
         </div>
       </section>
-      </div>
     </div>
 
     <div id="page-monitor" class="page-panel analysis-column" role="tabpanel" aria-labelledby="tab-monitor" hidden>

@@ -177,15 +177,56 @@ body {
 
 .workbench { display: block; }
 .workflow {
-  max-width: 1120px;
-  margin-inline: auto;
+  width: 100%;
   min-width: 0;
   display: grid;
-  gap: 18px;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-  align-items: start;
+  gap: 20px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: stretch;
 }
-.setup-side { min-width: 0; display: grid; gap: 18px; }
+.route-card {
+  display: flex;
+  flex-direction: column;
+}
+.route-field {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.route-field textarea {
+  flex: 1;
+  min-height: 112px;
+}
+.execution-card {
+  grid-column: 1 / -1;
+}
+.execution-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin-bottom: 14px;
+}
+.execution-head h2 { margin-bottom: 0 !important; }
+.execution-head .pipeline {
+  flex: 1;
+  min-width: 280px;
+  max-width: 560px;
+  margin: 0;
+}
+.execution-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+}
+.execution-bar .actions { margin-top: 0; }
+.execution-bar .secondary-actions {
+  border-top: 0;
+  padding-top: 0;
+}
 .analysis-column { min-width: 0; display: grid; gap: 16px; }
 .monitor-visuals {
   min-width: 0;
@@ -197,8 +238,8 @@ body {
 .workbench[data-mode="normal"] .monitor-visuals {
   grid-template-columns: minmax(0, 1fr);
 }
-.card { min-width: 0; padding: 18px; border-radius: 23px; }
-.workflow .card { padding: 20px; }
+.card { min-width: 0; padding: 20px; border-radius: 24px; }
+.workflow .card { padding: 24px; }
 .card-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 10px; }
 h2 { margin: 0; display: flex; align-items: center; gap: 9px; font-size: 1.13rem; line-height: 1.25; font-weight: 680; letter-spacing: -0.025em; }
 .workflow h2 { margin-bottom: 13px; }
@@ -214,10 +255,10 @@ h2 { margin: 0; display: flex; align-items: center; gap: 9px; font-size: 1.13rem
 label { display: block; margin-bottom: 4px; color: var(--secondary); font-size: 0.86rem; font-weight: 620; }
 button, input, select, textarea { font: inherit; color: inherit; }
 input:not([type="checkbox"], [type="range"]), select, textarea {
-  min-height: 34px;
+  min-height: 38px;
   width: 100%;
-  padding: 6px 9px;
-  border-radius: 10px;
+  padding: 7px 11px;
+  border-radius: 11px;
   border: 1px solid #afc3d680;
   background: #ffffffa8;
   box-shadow: inset 0 1px 2px #3a617b09;
