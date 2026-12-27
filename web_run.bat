@@ -4,14 +4,28 @@ chcp 65001 >nul
 cd /d "%~dp0"
 REM Launch Liquid Glass Web Studio on port 8868
 
-set "CONDA_BAT="
-where conda >nul 2>nul
-if not errorlevel 1 (
-    set "CONDA_BAT=conda"
-) else (
+if /i "%CONDA_DEFAULT_ENV%"=="gauxtb_env" goto :run_app
+
+set "CONDA_ACTIVATE="
+if defined CONDA_BAT if exist "%CONDA_BAT%" set "CONDA_ACTIVATE=%CONDA_BAT%"
+
+if not defined CONDA_ACTIVATE (
+    for /f "delims=" %%I in ('where conda.bat 2^>nul') do (
+        if not defined CONDA_ACTIVATE if exist "%%~I" set "CONDA_ACTIVATE=%%~I"
+    )
+)
+
+if not defined CONDA_ACTIVATE if defined CONDA_EXE (
+    for %%P in ("%CONDA_EXE%") do (
+        if exist "%%~dpP..\condabin\conda.bat" set "CONDA_ACTIVATE=%%~dpP..\condabin\conda.bat"
+    )
+)
+
+if not defined CONDA_ACTIVATE (
     for %%D in (
         "%USERPROFILE%\anaconda3"
         "%USERPROFILE%\miniconda3"
+        "%USERPROFILE%\miniforge3"
         "%USERPROFILE%\Anaconda3"
         "%USERPROFILE%\Miniconda3"
         "%LOCALAPPDATA%\anaconda3"
@@ -21,24 +35,27 @@ if not errorlevel 1 (
         "D:\ProgramData\anaconda3"
         "D:\anaconda3"
         "D:\miniconda3"
+        "D:\miniforge3"
     ) do (
-        if not defined CONDA_BAT (
-            if exist "%%~D\condabin\conda.bat" set "CONDA_BAT=%%~D\condabin\conda.bat"
+        if not defined CONDA_ACTIVATE (
+            if exist "%%~D\condabin\conda.bat" set "CONDA_ACTIVATE=%%~D\condabin\conda.bat"
         )
     )
 )
 
-if not defined CONDA_BAT (
-    echo [ERROR] conda not found. Install Anaconda/Miniconda or run this script from Anaconda Prompt.
+if not defined CONDA_ACTIVATE (
+    echo [ERROR] conda.bat not found. Install Anaconda/Miniconda or run from an activated gauxtb_env shell.
     pause
     exit /b 1
 )
 
-call "%CONDA_BAT%" activate gauxtb_env
+call "%CONDA_ACTIVATE%" activate gauxtb_env
 if errorlevel 1 (
     echo [WARN] Conda environment 'gauxtb_env' not found. Follow the README Quick Start and run install_env.bat first.
     pause
     exit /b 1
 )
 
+:run_app
 python -m web_app.server --port 8868 --open
+if errorlevel 1 pause
