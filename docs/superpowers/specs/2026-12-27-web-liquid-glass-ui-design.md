@@ -74,8 +74,8 @@ gauxtb_jupyternotebook_GUI/
 | --- | --- | --- |
 | `env.py` | `check_python()`, `check_python_package()`, `resolve_gaussian_path(user_path)`, `resolve_formchk_path(g16_path)`, `collect_environment_info(gaussian_path="")` | Rejects directories as executables; never falls back to `PATH` when explicit `gaussian_path` is invalid. |
 | `gjf.py` | `_is_charge_mult_line(line)`, `find_title_line(lines)`, `read_gjf_header(gjf_path)`, `modify_single_gjf(gjf_path, mem, nproc, route_line, chk_name="", backup=True)`, `modify_gjf_batch(...)` | Preserves title (including numeric/multi-line), charge/multiplicity, `%oldchk`, and `--Link1--` steps. |
-| `runner.py` | `find_g16(g16_path=None, gaussian_path="")`, `_check_gaussian_termination(out_path)`, `_build_gaussian_env()`, `OutProgressParser`, `OutTailWatcher`, `submit_gaussian(...)` | Adds optional `cancel_event: threading.Event` for clean process termination and `progress_event_callback(event: dict)` fed by `OutTailWatcher`. |
-| `files.py` | `collect_output_files()`, `move_output_files()`, `auto_organize_outputs()`, `list_output_folder()`, `_is_known_intermediate_file()`, `cleanup_intermediate_files()`, `ensure_runxtb(target_dir)` | Strict whitelist cleanup; auto-generates `runxtb.py` in `gauxtb` mode if missing. |
+| `runner.py` | `find_g16(g16_path=None, gaussian_path="")`, `_check_gaussian_termination(out_path)`, `_build_gaussian_env(g16_path=None, scratch_dir=None)`, `OutProgressParser`, `OutTailWatcher`, `submit_gaussian(...)` | Sets `GAUSS_EXEDIR` from `g16_path`, isolates `GAUSS_SCRDIR` to `<working_dir>/.gauxtb_scratch`, locks `cwd` strictly to the target working directory, adds `cancel_event`, and feeds `OutTailWatcher` events. |
+| `files.py` | `collect_output_files()`, `move_output_files()`, `auto_organize_outputs()`, `list_output_folder()`, `_is_known_intermediate_file()`, `cleanup_intermediate_files()`, `cleanup_scratch_dir(work_dir)`, `ensure_runxtb(target_dir)` | Strict whitelist cleanup plus cleaning `.gauxtb_scratch/`; auto-generates `runxtb.py` inside the target working directory (never repo root) in `gauxtb` mode. |
 | `ase_tools.py` | `extract_charge_mult_from_gjf()`, `out_to_gjf()`, `find_ts_output()`, `parse_irc_summary()`, `extract_ts_energy()`, `extract_irc_ts_to_gjf()` | Preserves exact DFT TS route (`opt=(ts,calcfc,noeigen) freq em=gd3bj scf=xqc`). |
 | `irc.py` | `parse_irc_table(out_path)`, `plot_irc_curve(out_path, title="")`, `extract_irc_trajectory(out_path)`, `parse_molecule_xyz(file_path, frame_index=-1)`, `export_trajectory_xyz(frames)` | Pure-Python Gaussian orientation + `Point Number / Path Number` parser with periodic-table mapping; zero fragile dependency on ASE frame-counting quirks. |
 
@@ -135,6 +135,20 @@ Because `g16 <input>.gjf <output>.out` writes calculation progress into `.out` r
 - **Stop / Cancel (`POST /api/jobs/stop`)**:
   - Sets `cancel_event`, terminates the running `g16` subprocess tree cleanly (`terminate()` -> 3s grace -> `kill()`), stops downstream stages in `gauxtb` mode, marks job status `cancelled`, and unlocks the UI.
 
+### 4.3 Gaussian Path Selection & Strict Workspace/Scratch Isolation (Windows-Safe)
+
+Windows Gaussian (`G16W` / `g16.exe`) notoriously litters `.rwf`, `.int`, `.d2e`, `.skr`, `Gau-*`, and `xtb` scratch files across `C:\G16W\Scratch`, `%TEMP%`, or the GUI launcher directory if environment variables and working directories are left to defaults. To eliminate scratch litter and manual path editing:
+
+1. **Direct GUI Selection of Gaussian Executable & Target Workspace**:
+   - **Gaussian Executable Picker (`Browse g16`)**: Available both in the Environment popover and in an inline prompt banner whenever `g16` is not yet detected. Users pick `g16.exe` / `g16` / `g09` directly via the native OS file dialog (or paste a path); backend automatically derives sibling `formchk(.exe)` and `GAUSS_EXEDIR`.
+   - **Target Working Directory First**: Positioned at the top of the left control column with a prominent `Browse` folder picker. All job execution, `.out`/`.chk` creation, and `runxtb.py` helper placement happen strictly inside this target workspace—never inside the `gauxtb_jupyternotebook_GUI` repository directory.
+   - **Local Machine Preferences (Outside Git Repo)**: Selected `g16_path` and `last_working_dir` are remembered in `~/.gauxtb_studio/prefs.json` (in the user's home directory, completely outside the repository so `git status` stays clean and sharing the repo never leaks personal paths). A one-click **Reset to Auto-Detect** button clears the saved override.
+2. **Process Environment Isolation (`_build_gaussian_env`)**:
+   - Sets `cwd` of the `g16` subprocess strictly to `target_work_dir` (the selected working directory or the directory holding the target `.gjf` inside it).
+   - Creates `<target_work_dir>/.gauxtb_scratch` and sets `GAUSS_SCRDIR=<target_work_dir>/.gauxtb_scratch` (so all `.rwf`/`.int`/`.d2e`/`.skr` scratch files stay contained inside the user's chosen workspace instead of scattering across Windows drives).
+   - Sets `GAUSS_EXEDIR` (and prepends `Path(g16_path).parent` to `PATH`) to the selected Gaussian installation directory so Windows `g16.exe` reliably locates `l1.exe`..`l9999.exe` even when Gaussian is not registered in global system `PATH`.
+   - When `Organize Files` runs (manually or at the end of `gauxtb` mode), `.gauxtb_scratch` is safely purged alongside whitelisted `xtb`/Gaussian scratch files.
+
 ---
 
 ## 5. IRC Trajectory Ordering & Export Engine (`gauxtb_core/irc.py`)
@@ -169,8 +183,9 @@ Bound exclusively to `127.0.0.1` by default (default port `8868`, configurable v
 | --- | --- | --- |
 | `GET /` | Serve `static/index.html` | Static workbench UI |
 | `GET /api/env` | Return environment diagnostics | `{paths, checks, critical_ok, python_mismatch, override_g16}` |
-| `POST /api/env/detect` | Re-detect with optional session `g16` override | Body: `{g16_override?: string}` -> updated env payload |
-| `POST /api/dialog/browse` | Open native OS file/folder dialog (tkinter on main/helper thread) | Body: `{kind: "dir"|"gjf"|"out", initial_dir?: string}` -> `{path, cancelled, unsupported?}` |
+| `POST /api/env/detect` | Re-detect with optional `g16` override (persisted locally if requested) | Body: `{g16_override?: string, persist?: boolean, clear_saved?: boolean}` -> updated env payload |
+| `GET /api/prefs` | Load local machine preferences (`~/.gauxtb_studio/prefs.json`) | Returns `{g16_path, last_working_dir}` |
+| `POST /api/dialog/browse` | Open native OS file/folder dialog (tkinter on main/helper thread) | Body: `{kind: "dir"|"gjf"|"out"|"g16", initial_dir?: string}` -> `{path, cancelled, unsupported?}` |
 | `GET /api/workspace/scan` | List `.gjf` and `.out` files in a directory | Query: `dir=...` -> `{dir, gjf_files[], out_files[]}` |
 | `POST /api/gjf/read` | Parse route, `%mem`, `%nproc`, `%chk`, charge/mult | Body: `{gjf_path}` -> `{mem, nproc, chk, route, charge, mult}` |
 | `POST /api/gjf/edit` | Safely update `.gjf` header (with `.bak`) | Body: `{gjf_path, mem, nproc, chk, route, backup: true}` -> `{ok, message, backup_path}` |
@@ -209,10 +224,10 @@ Designed to look unmistakably like Apple's **Liquid Glass** language while prese
 - **Top Floating Glass Header**:
   - Brand badge (`gauxtb Studio`)
   - Segmented glass pill: `Standard` | `gauxtb (TS → IRC)`
-  - Compact **Environment Health Pill** (green/amber dot; opens a frosted glass popover showing `g16 / formchk / xtb / gauxtb / python`, session `g16` override input, and `Re-detect`)
+  - Compact **Environment Health Pill** (green/amber dot; opens a frosted glass popover showing `g16 / formchk / xtb / gauxtb / python`, `g16` path input with **`Browse g16`** native file picker, `Save & Re-detect`, and `Reset to Auto-Detect`; if `g16` is missing on startup, shows a subtle one-click setup banner)
   - Right-side **Language Pill**: `EN | 中文` (defaults to `EN`, stored in `localStorage`)
 - **Left Column (~38% width) — Workflow & Controls**:
-  1. **Workspace & Input Card**: Working directory input + `Browse`, auto-scanned `.gjf` / `.out` dropdown + `Browse` + quick `Preview 3D` / `Load IRC` buttons, Output directory (auto-synced unless customized).
+  1. **Target Workspace & Input Card**: Prominent **Target Working Directory** input + `Browse` (all calculations and `.gauxtb_scratch` stay strictly inside this folder; last used directory remembered locally), auto-scanned `.gjf` / `.out` dropdown + `Browse` + quick `Preview 3D` / `Load IRC` buttons, Output directory (auto-synced unless customized).
   2. **Route & Resources Card**: `%mem`, `%nproc`, `%chk` inputs + monospace `#` Route Line editor + `Read Route` / `Save GJF` buttons (shows subtle backup confirmation badge).
   3. **Execution & Pipeline Card**: Primary `Submit Job` + conditional `Stop` button; secondary `Organize Files` and `out → gjf` actions; 4-step visual pipeline progress bar (`TS Search -> IRC -> Organize -> DFT TS`) active in `gauxtb` mode.
 - **Right Column (~62% width) — Visual Analysis & Live Telemetry**:
@@ -258,6 +273,7 @@ Designed to look unmistakably like Apple's **Liquid Glass** language while prese
 2. **Core Engine Unit Tests (`tests/test_gauxtb_core.py`)**:
    - Real benchmark verification against `test/DA/outputs/DA_TS_IRC.out`: verify `extract_irc_trajectory` produces exactly 46 ordered frames (`RxCoord` monotonically increasing from `-6.88985` through `0.00000` at index 24 to `+6.01701`), ignores the 47th trailing orientation block, and exports valid 46-frame XYZ.
    - `OutProgressParser` / `OutTailWatcher` tests on synthetic incremental writes: optimization step energies, 4-criterion YES/NO parsing, IRC path/point milestones, and live geometry emission.
+   - Workspace & scratch isolation tests: verify `_build_gaussian_env(g16_path, scratch_dir)` sets `GAUSS_SCRDIR` to `<working_dir>/.gauxtb_scratch` and `GAUSS_EXEDIR` to `Path(g16_path).parent`, runs `g16` with `cwd == working_dir`, and `cleanup_scratch_dir()` removes `.gauxtb_scratch` cleanly.
 3. **Web API & SSE Tests (`tests/test_web_api.py`)**:
    - Using FastAPI `TestClient`: verify `/api/env`, `/api/workspace/scan`, `/api/gjf/read`, `/api/gjf/edit`, `/api/preview/molecule`, `/api/irc/load`, `/api/irc/export/{png,csv,xyz}`, job submission with a fake `g16` wrapper script, live SSE events, `409` duplicate-submit guard, and `/api/jobs/stop` cancellation.
 4. **Static & Shell Checks**: `python -m py_compile` across all Python files and notebook cells (`-W error::SyntaxWarning`), `bash -n` on `.sh` launchers, and real local server + browser smoke check.
